@@ -411,7 +411,8 @@ void Team_FragBonuses(gentity_t *targ, gentity_t *inflictor, gentity_t *attacker
 		attacker->client->pers.teamState.lastfraggedcarrier = level.time;
 		AddScore(attacker, targ->r.currentOrigin, CTF_FRAG_CARRIER_BONUS);
 
-		attacker->client->stats->fcKills++;
+		if (attacker->client->stats)
+			attacker->client->stats->fcKills++;
 		PrintCTFMessage(attacker->s.number, team, CTFMESSAGE_FRAGGED_FLAG_CARRIER);
 
 		if (attacker->client && attacker->client->sess.sessionTeam == TEAM_RED && targ->client->sess.sessionTeam == TEAM_BLUE)
@@ -437,10 +438,12 @@ void Team_FragBonuses(gentity_t *targ, gentity_t *inflictor, gentity_t *attacker
 		//*CHANGE 31* longest flag holding time keeping track
 		const int thisFlaghold = G_GetAccurateTimerOnTrigger( &targ->client->pers.teamState.flagsince, targ, NULL );
 
-		targ->client->stats->totalFlagHold += thisFlaghold;
+		if (targ->client->stats) {
+			targ->client->stats->totalFlagHold += thisFlaghold;
 
-		if ( thisFlaghold > targ->client->stats->longestFlagHold )
-			targ->client->stats->longestFlagHold = thisFlaghold;
+			if ( thisFlaghold > targ->client->stats->longestFlagHold )
+				targ->client->stats->longestFlagHold = thisFlaghold;
+		}
 
 		if ( targ->client->ps.powerups[PW_REDFLAG] ) {
 			// carried the red flag, so blue team
@@ -467,7 +470,8 @@ void Team_FragBonuses(gentity_t *targ, gentity_t *inflictor, gentity_t *attacker
 		// fragged a guy who hurt our flag carrier
 		AddScore(attacker, targ->r.currentOrigin, CTF_CARRIER_DANGER_PROTECT_BONUS);
 
-		attacker->client->stats->defends++;
+		if (attacker->client->stats)
+			attacker->client->stats->defends++;
 		targ->client->pers.teamState.lasthurtcarrier = 0;
 
 		attacker->client->ps.persistant[PERS_DEFEND_COUNT]++;
@@ -482,7 +486,8 @@ void Team_FragBonuses(gentity_t *targ, gentity_t *inflictor, gentity_t *attacker
 		// attacker is on the same team as the skull carrier and
 		AddScore(attacker, targ->r.currentOrigin, CTF_CARRIER_DANGER_PROTECT_BONUS);
 
-		attacker->client->stats->defends++;
+		if (attacker->client->stats)
+			attacker->client->stats->defends++;
 		targ->client->pers.teamState.lasthurtcarrier = 0;
 
 		attacker->client->ps.persistant[PERS_DEFEND_COUNT]++;
@@ -537,7 +542,8 @@ void Team_FragBonuses(gentity_t *targ, gentity_t *inflictor, gentity_t *attacker
 
 		// we defended the base flag
 		AddScore(attacker, targ->r.currentOrigin, CTF_FLAG_DEFENSE_BONUS);
-		attacker->client->stats->defends++;
+		if (attacker->client->stats)
+			attacker->client->stats->defends++;
 
 		attacker->client->ps.persistant[PERS_DEFEND_COUNT]++;
 		attacker->client->rewardTime = level.time + REWARD_SPRITE_TIME;
@@ -555,7 +561,8 @@ void Team_FragBonuses(gentity_t *targ, gentity_t *inflictor, gentity_t *attacker
 				trap_InPVS(carrier->r.currentOrigin, attacker->r.currentOrigin ) ) ) &&
 			attacker->client->sess.sessionTeam != targ->client->sess.sessionTeam) {
 			AddScore(attacker, targ->r.currentOrigin, CTF_CARRIER_PROTECT_BONUS);
-			attacker->client->stats->defends++;
+			if (attacker->client->stats)
+				attacker->client->stats->defends++;
 
 			attacker->client->ps.persistant[PERS_DEFEND_COUNT]++;
 			attacker->client->rewardTime = level.time + REWARD_SPRITE_TIME;
@@ -1055,7 +1062,8 @@ int Team_TouchOurFlag( gentity_t *ent, gentity_t *other, int team ) {
 		PrintCTFMessage(other->s.number, team, CTFMESSAGE_PLAYER_RETURNED_FLAG);
 
 		AddScore(other, ent->r.currentOrigin, CTF_RECOVERY_BONUS);
-		other->client->stats->rets++;
+		if (other->client->stats)
+			other->client->stats->rets++;
 		other->client->pers.teamState.lastreturnedflag = level.time;
 
 		if (cl->sess.sessionTeam == TEAM_BLUE && level.bluePlayerWhoKilledRedCarrierOfBlueFlag) {
@@ -1138,9 +1146,11 @@ int Team_TouchOurFlag( gentity_t *ent, gentity_t *other, int team ) {
 	//*CHANGE 31* longest flag holding time keeping track
 	const int thisFlaghold = G_GetAccurateTimerOnTrigger( &other->client->pers.teamState.flagsince, other, ent );
 
-	other->client->stats->totalFlagHold += thisFlaghold;
-	if ( thisFlaghold > other->client->stats->longestFlagHold )
-		other->client->stats->longestFlagHold = thisFlaghold;
+	if (other->client->stats) {
+		other->client->stats->totalFlagHold += thisFlaghold;
+		if ( thisFlaghold > other->client->stats->longestFlagHold )
+			other->client->stats->longestFlagHold = thisFlaghold;
+	}
 
 	// team is the color of the flagstand on which we are capturing, so we add time to the ACTUAL team (not the opposite)
 	if ( team == TEAM_RED ) {
@@ -1168,7 +1178,8 @@ int Team_TouchOurFlag( gentity_t *ent, gentity_t *other, int team ) {
 	AddTeamScore(ent->s.pos.trBase, other->client->sess.sessionTeam, 1);
 	//rww - don't really want to do this now. Mainly because performing a gesture disables your upper torso animations until it's done and you can't fire
 
-	other->client->stats->captures++;
+	if (other->client->stats)
+		other->client->stats->captures++;
 	other->client->rewardTime = level.time + REWARD_SPRITE_TIME;
 	other->client->ps.persistant[PERS_CAPTURES]++;
 
@@ -1193,7 +1204,8 @@ int Team_TouchOurFlag( gentity_t *ent, gentity_t *other, int team ) {
 			if (player->client->pers.teamState.lastreturnedflag + 
 				CTF_RETURN_FLAG_ASSIST_TIMEOUT > level.time) {
 				AddScore (player, ent->r.currentOrigin, CTF_RETURN_FLAG_ASSIST_BONUS);
-				other->client->stats->assists++;
+				if (other->client->stats)
+					other->client->stats->assists++;
 
 				player->client->ps.persistant[PERS_ASSIST_COUNT]++;
 				player->client->rewardTime = level.time + REWARD_SPRITE_TIME;
@@ -1201,7 +1213,8 @@ int Team_TouchOurFlag( gentity_t *ent, gentity_t *other, int team ) {
 			} else if (player->client->pers.teamState.lastfraggedcarrier + 
 				CTF_FRAG_CARRIER_ASSIST_TIMEOUT > level.time) {
 				AddScore(player, ent->r.currentOrigin, CTF_FRAG_CARRIER_ASSIST_BONUS);
-				other->client->stats->assists++;
+				if (other->client->stats)
+					other->client->stats->assists++;
 				player->client->ps.persistant[PERS_ASSIST_COUNT]++;
 				player->client->rewardTime = level.time + REWARD_SPRITE_TIME;
 			}
@@ -1254,7 +1267,8 @@ static void CheckGetFlagSave(gentity_t *taker, gentity_t *flag) {
 
 	taker->client->ps.persistant[PERS_PLAYEREVENTS] ^= PLAYEREVENT_HOLYSHIT;
 	enemyCarrier->client->ps.persistant[PERS_PLAYEREVENTS] ^= PLAYEREVENT_HOLYSHIT;
-	++taker->client->stats->saves;
+	if (taker->client->stats)
+		++taker->client->stats->saves;
 }
 
 int Team_TouchEnemyFlag( gentity_t *ent, gentity_t *other, int team ) {
@@ -1317,7 +1331,8 @@ int Team_TouchEnemyFlag( gentity_t *ent, gentity_t *other, int team ) {
 	}
 
 	PrintCTFMessage(other->s.number, team, CTFMESSAGE_PLAYER_GOT_FLAG);
-	++other->client->stats->numFlagHolds;
+	if (other->client->stats)
+		++other->client->stats->numFlagHolds;
 
 	if (team == TEAM_RED) {
 		cl->ps.powerups[PW_REDFLAG] = INT_MAX; // flags never expire
@@ -1339,8 +1354,10 @@ int Team_TouchEnemyFlag( gentity_t *ent, gentity_t *other, int team ) {
 			level.redTeamRunFlaghold = 0;
 		}
 
-		++other->client->stats->numGets;
-		other->client->stats->getTotalHealth += (other->health + other->client->ps.stats[STAT_ARMOR]);
+		if (other->client->stats) {
+			++other->client->stats->numGets;
+			other->client->stats->getTotalHealth += (other->health + other->client->ps.stats[STAT_ARMOR]);
+		}
 	}
 	else {
 		// picking up a dropped flag
@@ -1354,9 +1371,10 @@ int Team_TouchEnemyFlag( gentity_t *ent, gentity_t *other, int team ) {
 
 			if (teammate->client->pers.killedAlliedFlagCarrier && !gotFcTeamkiller) {
 
-				--teammate->client->stats->teamKills; // refund the teamkill
+				if (teammate->client->stats)
+					--teammate->client->stats->teamKills; // refund the teamkill
 
-				if (teammate == other)
+				if (teammate == other && teammate->client->stats)
 					++teammate->client->stats->takes; // this person killed the fc and took the flag; additionally give them a TAKE
 
 				gotFcTeamkiller = qtrue; // sanity check: there should never be more than one such player per team

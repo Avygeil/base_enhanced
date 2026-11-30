@@ -341,7 +341,7 @@ void G_ExplodeMissile( gentity_t *ent ) {
 			else if (ent->activator)
 				owner = ent->activator;
 
-			if (owner) {
+			if (owner && owner->client && owner->client->stats) {
 				accuracyCategory_t acc = AccuracyCategoryForProjectile(ent);
 				if (acc != ACC_INVALID) {
 					if (acc != ACC_PISTOL_ALT) // pistol does not count in overall accuracy
@@ -1189,6 +1189,7 @@ killProj:
 				other, ent, ent->splashMethodOfDeath)) {
 				if (!hitClient
 					&& g_entities[ent->r.ownerNum].client
+					&& g_entities[ent->r.ownerNum].client->stats
 					&& !ent->isReflected) {
 					accuracyCategory_t acc = AccuracyCategoryForProjectile(ent);
 					if (acc != ACC_INVALID) {
@@ -1204,6 +1205,7 @@ killProj:
 				other, ent, ent->splashMethodOfDeath ) ) {
 				if( !hitClient 
 					&& g_entities[ent->r.ownerNum].client 
+					&& g_entities[ent->r.ownerNum].client->stats
 					&& !ent->isReflected) {
 					accuracyCategory_t acc = AccuracyCategoryForProjectile(ent);
 					if (acc != ACC_INVALID) {

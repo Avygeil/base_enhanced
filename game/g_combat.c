@@ -766,7 +766,8 @@ void CheckAlmostCapture( gentity_t *self, gentity_t *attacker ) {
 				if ( attacker->client && attacker != self ) { // we don't want this to trigger by our own sk's
 					self->client->ps.persistant[PERS_PLAYEREVENTS] ^= PLAYEREVENT_HOLYSHIT;
 					attacker->client->ps.persistant[PERS_PLAYEREVENTS] ^= PLAYEREVENT_HOLYSHIT;
-					++attacker->client->stats->saves;
+					if (attacker->client->stats)
+						++attacker->client->stats->saves;
 				}
 			}
 		}
@@ -2631,10 +2632,12 @@ void player_die( gentity_t *self, gentity_t *inflictor, gentity_t *attacker, int
 	if ((self->client->ps.powerups[PW_BLUEFLAG] || self->client->ps.powerups[PW_REDFLAG]) && !self->client->sess.inRacemode){
 		const int thisFlaghold = G_GetAccurateTimerOnTrigger( &self->client->pers.teamState.flagsince, self, NULL );
 
-		self->client->stats->totalFlagHold += thisFlaghold;
+		if (self->client->stats) {
+			self->client->stats->totalFlagHold += thisFlaghold;
 
-		if ( thisFlaghold > self->client->stats->longestFlagHold )
-			self->client->stats->longestFlagHold = thisFlaghold;
+			if ( thisFlaghold > self->client->stats->longestFlagHold )
+				self->client->stats->longestFlagHold = thisFlaghold;
+		}
 
 		if ( self->client->ps.powerups[PW_REDFLAG] ) {
 			// carried the red flag, so blue team
@@ -2787,7 +2790,8 @@ void player_die( gentity_t *self, gentity_t *inflictor, gentity_t *attacker, int
 
 	// teamkills
 	if (g_gametype.integer == GT_CTF && attacker && attacker->client && self->client->sess.sessionTeam == attacker->client->sess.sessionTeam && attacker != self) {
-		attacker->client->stats->teamKills++;
+		if (attacker->client->stats)
+			attacker->client->stats->teamKills++;
 		if (HasFlag(self)) // killed a flag carrier; note this in case someone takes the flag afterward so we can refund the teamkill and possibly bump the killer's TAKE stat
 			attacker->client->pers.killedAlliedFlagCarrier = qtrue;
 	}
@@ -5582,7 +5586,8 @@ void G_Damage( gentity_t *targ, gentity_t *inflictor, gentity_t *attacker,
 						&& attacker->client->sess.sessionTeam != targ->client->sess.sessionTeam
 						&& mod > MOD_UNKNOWN && mod <= MOD_FORCE_DARK ) {
 						// TODO: do we want other kinds of damage?
-						targ->client->stats->protDamageAvoided += subamt;
+						if (targ->client->stats)
+							targ->client->stats->protDamageAvoided += subamt;
 					}
 
 					take -= subamt;
@@ -5623,22 +5628,30 @@ void G_Damage( gentity_t *targ, gentity_t *inflictor, gentity_t *attacker,
 			damageStatIncrease = targ->health + targ->client->ps.stats[STAT_ARMOR];
 
 		if (attacker->client->sess.sessionTeam != targ->client->sess.sessionTeam) {
-			targ->client->stats->damageTakenTotal += damageStatIncrease;
-			attacker->client->stats->damageDealtTotal += damageStatIncrease;
+			if (targ->client->stats)
+				targ->client->stats->damageTakenTotal += damageStatIncrease;
+			if (attacker->client->stats)
+				attacker->client->stats->damageDealtTotal += damageStatIncrease;
 
 			if (targ->client->ps.powerups[PW_REDFLAG] || targ->client->ps.powerups[PW_BLUEFLAG] || targ->client->ps.powerups[PW_NEUTRALFLAG]) {
-				targ->client->stats->flagCarrierDamageTakenTotal += damageStatIncrease;
-				attacker->client->stats->flagCarrierDamageDealtTotal += damageStatIncrease;
+				if (targ->client->stats)
+					targ->client->stats->flagCarrierDamageTakenTotal += damageStatIncrease;
+				if (attacker->client->stats)
+					attacker->client->stats->flagCarrierDamageDealtTotal += damageStatIncrease;
 			}
 			else {
 				ctfRegion_t targRegion = GetCTFRegion(targ);
 				if (targRegion == CTFREGION_ENEMYBASE || targRegion == CTFREGION_ENEMYFLAGSTAND) {
-					targ->client->stats->clearDamageTakenTotal += damageStatIncrease;
-					attacker->client->stats->clearDamageDealtTotal += damageStatIncrease;
+					if (targ->client->stats)
+						targ->client->stats->clearDamageTakenTotal += damageStatIncrease;
+					if (attacker->client->stats)
+						attacker->client->stats->clearDamageDealtTotal += damageStatIncrease;
 				}
 				else {
-					targ->client->stats->otherDamageTakenTotal += damageStatIncrease;
-					attacker->client->stats->otherDamageDealtTotal += damageStatIncrease;
+					if (targ->client->stats)
+						targ->client->stats->otherDamageTakenTotal += damageStatIncrease;
+					if (attacker->client->stats)
+						attacker->client->stats->otherDamageDealtTotal += damageStatIncrease;
 				}
 			}
 		}

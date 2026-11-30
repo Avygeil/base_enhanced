@@ -12629,7 +12629,7 @@ void ShowSubBalance(void) {
 		else if (ent->client->sess.sessionTeam == TEAM_BLUE)
 			++numBlue;
 
-		if (!ent->client->stats->lastTickIngameTime || level.lastPlayerTickAddedTime - ent->client->stats->lastTickIngameTime >= 30000) {
+		if (!ent->client->stats || !ent->client->stats->lastTickIngameTime || level.lastPlayerTickAddedTime - ent->client->stats->lastTickIngameTime >= 30000) {
 			if (newJoiner != -1)
 				return; // we only care if there is exactly one joiner
 			newJoiner = i;

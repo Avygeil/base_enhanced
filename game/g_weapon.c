@@ -748,7 +748,8 @@ static void WP_FireBryarPistol( gentity_t *ent, qboolean altFire )
 		{
 			damage *= (count*1.7);
 			//ent->client->stats->accuracy_shots++;
-			ent->client->stats->accuracy_shotsOfType[ACC_PISTOL_ALT]++;
+			if (ent->client->stats)
+				ent->client->stats->accuracy_shotsOfType[ACC_PISTOL_ALT]++;
 		}
 		else
 		{
@@ -1268,8 +1269,10 @@ static void WP_DisruptorMainFire( gentity_t *ent )
 			//ent->client->ps.eFlags |= EF_AWARD_IMPRESSIVE;
 			//ent->client->rewardTime = level.time + REWARD_SPRITE_TIME;
 		}
-		ent->client->stats->accuracy_hits++;
-		ent->client->stats->accuracy_hitsOfType[ACC_DISRUPTOR_PRIMARY]++;
+		if (ent->client->stats) {
+			ent->client->stats->accuracy_hits++;
+			ent->client->stats->accuracy_hitsOfType[ACC_DISRUPTOR_PRIMARY]++;
+		}
 	}
 
 	if (ent->client->sess.inRacemode) {
@@ -1717,8 +1720,10 @@ void WP_DisruptorAltFire( gentity_t *ent )
 			//ent->client->ps.eFlags |= EF_AWARD_IMPRESSIVE;
 			//ent->client->rewardTime = level.time + REWARD_SPRITE_TIME;
 		}
-		ent->client->stats->accuracy_hits++;
-		ent->client->stats->accuracy_hitsOfType[ACC_DISRUPTOR_SNIPE]++;
+		if (ent->client->stats) {
+			ent->client->stats->accuracy_hits++;
+			ent->client->stats->accuracy_hitsOfType[ACC_DISRUPTOR_SNIPE]++;
+		}
 	}
 
 	if (g_unlagged.integer && compensate) {
@@ -3258,8 +3263,10 @@ void thermalDetonatorExplode( gentity_t *ent )
 				ent, ent, ent->splashMethodOfDeath) && !ent->isReflected)
 		{
 			if (!(ent->flags & FL_BOUNCE_HALF)) {
-				g_entities[ent->r.ownerNum].client->stats->accuracy_hits++;
-				g_entities[ent->r.ownerNum].client->stats->accuracy_hitsOfType[ACC_THERMAL_ALT]++;
+				if (g_entities[ent->r.ownerNum].client->stats) {
+					g_entities[ent->r.ownerNum].client->stats->accuracy_hits++;
+					g_entities[ent->r.ownerNum].client->stats->accuracy_hitsOfType[ACC_THERMAL_ALT]++;
+				}
 			}
 		}
 
@@ -4519,8 +4526,10 @@ static void WP_FireConcussionAlt( gentity_t *ent )
 
 					if ( traceEnt->client && LogAccuracyHit( traceEnt, ent )) 
 					{//NOTE: hitting multiple ents can still get you over 100% accuracy
-						ent->client->stats->accuracy_hits++;
-						ent->client->stats->accuracy_hitsOfType[ACC_CONCUSSION_ALT]++;
+						if (ent->client->stats) {
+							ent->client->stats->accuracy_hits++;
+							ent->client->stats->accuracy_hitsOfType[ACC_CONCUSSION_ALT]++;
+						}
 					} 
 
 					int preHealth = traceEnt->health;
@@ -5930,6 +5939,7 @@ void FireWeapon( gentity_t *ent, qboolean altFire ) {
 	if( !(ent && ent->client && ent->client->sess.inRacemode) && ent->s.weapon != WP_SABER && ent->s.weapon != WP_STUN_BATON && ent->s.weapon != WP_MELEE 
 		/* *CHANGE 63* mines and det packs should not be considered in accuracy  */
 		&& 	ent->s.weapon != WP_TRIP_MINE && ent->s.weapon != WP_DET_PACK 	
+		&& ent->client && ent->client->stats
 		) 
 	{
 		if (ent->s.weapon == WP_DISRUPTOR) {

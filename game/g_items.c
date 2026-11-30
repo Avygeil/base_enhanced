@@ -2230,7 +2230,7 @@ int Pickup_Powerup( gentity_t *ent, gentity_t *other ) {
 			level.time - ( level.time % 1000 );
 
 		// Only add non dropped boons
-		if ( ent->item->giTag == PW_FORCE_BOON && !ent->s.modelindex2 ) {
+		if ( ent->item->giTag == PW_FORCE_BOON && !ent->s.modelindex2 && other->client->stats ) {
 			++other->client->stats->boonPickups;
 		}
 

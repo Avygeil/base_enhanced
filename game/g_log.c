@@ -833,8 +833,8 @@ qboolean CalculateEfficiency(gentity_t *ent, int *efficiency)
 		player = g_entities + i;
 		if (!player->inuse)
 			continue;
-		nShotsFired = player->client->stats->accuracy_shots;
-		nShotsHit = player->client->stats->accuracy_hits;
+		nShotsFired = player->client->stats ? player->client->stats->accuracy_shots : 0;
+		nShotsHit = player->client->stats ? player->client->stats->accuracy_hits : 0;
 		fAccuracyRatio = ( ((float)nShotsHit)/((float)nShotsFired) );
 		if (fAccuracyRatio > fBestRatio)
 		{
@@ -1326,8 +1326,8 @@ qboolean CalculateTeamInterceptor(gentity_t *ent)
 		player = g_entities + i;
 		if (!player->inuse || (player->client->ps.persistant[PERS_TEAM] != team))
 			continue;
-		nScore = player->client->stats->rets;
-		nScore += player->client->stats->fcKills;
+		nScore = player->client->stats ? player->client->stats->rets : 0;
+		nScore += player->client->stats ? player->client->stats->fcKills : 0;
 		if (nScore > nHighestScore)
 		{
 			nHighestScore = nScore;

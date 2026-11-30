@@ -1358,8 +1358,10 @@ int WP_AbsorbConversion(gentity_t *attacked, int atdAbsLevel, gentity_t *attacke
 	if ( attacked && attacked->client && attacker && attacker->client
 		&& attacker->client->sess.sessionTeam != attacked->client->sess.sessionTeam ) {
 		int absorbed = attacked->client->ps.fd.forcePower + addTot > 100 ? 100 - attacked->client->ps.fd.forcePower : addTot;
-		attacked->client->stats->absorbed += absorbed;
-		attacker->client->stats->energizedEnemy += absorbed;
+		if (attacked->client->stats)
+			attacked->client->stats->absorbed += absorbed;
+		if (attacker->client->stats)
+			attacker->client->stats->energizedEnemy += absorbed;
 	}
 
 	if (attacked->client->ps.fd.forcePower < 100)
@@ -2149,7 +2151,7 @@ void ForceTeamHeal( gentity_t *self, qboolean redirectedTE )
 			g_entities[pl[i]].health > 0)
 		{
 			// using TH on this ally
-			if ( self && self->client ) {
+			if ( self && self->client && self->client->stats ) {
 				self->client->stats->healed += ( ( g_entities[pl[i]].client->ps.stats[STAT_HEALTH] + healthadd > g_entities[pl[i]].client->ps.stats[STAT_MAX_HEALTH] ) ? ( g_entities[pl[i]].client->ps.stats[STAT_MAX_HEALTH] - g_entities[pl[i]].client->ps.stats[STAT_HEALTH] ) : healthadd );
 			}
 
@@ -2395,12 +2397,14 @@ void ForceTeamForceReplenish( gentity_t *self, qboolean redirectedTH )
 		// using TE on this ally
 		if ( self && self->client ) {
 			int thisGuyActualAmountEnergized = ((g_entities[pl[i]].client->ps.fd.forcePower + poweradd > 100) ? (100 - g_entities[pl[i]].client->ps.fd.forcePower) : poweradd);
-			self->client->stats->energizedAlly += thisGuyActualAmountEnergized;
-			g_entities[pl[i]].client->stats->gotEnergizedByAlly += thisGuyActualAmountEnergized;
+			if (self->client->stats)
+				self->client->stats->energizedAlly += thisGuyActualAmountEnergized;
+			if (g_entities[pl[i]].client->stats)
+				g_entities[pl[i]].client->stats->gotEnergizedByAlly += thisGuyActualAmountEnergized;
 			if (thisGuyActualAmountEnergized > highestAmountEnergizedForAnyone)
 				highestAmountEnergizedForAnyone = thisGuyActualAmountEnergized;
 
-			if (d_logTEData.integer && numpl == 1 && level.wasRestarted) { // log TE data for single-target TEs
+			if (d_logTEData.integer && numpl == 1 && level.wasRestarted && self->client->stats) { // log TE data for single-target TEs
 				const qboolean hasLOS = HaveLOSToTarget(self, &g_entities[pl[i]]);
 				++self->client->stats->teData.numTEs;
 				self->client->stats->teData.amountTE += thisGuyActualAmountEnergized;
@@ -2445,10 +2449,12 @@ void ForceTeamForceReplenish( gentity_t *self, qboolean redirectedTH )
 		//Now cramming it all into one event.. doing this many g_sound events at once was a Bad Thing.
 	}
 
-	++self->client->stats->numEnergizes;
+	if (self->client->stats) {
+		++self->client->stats->numEnergizes;
 
-	float thisEnergizeEfficiency = Com_Clamp(0.0f, 1.0f, ((float)highestAmountEnergizedForAnyone / (float)poweradd)); // e.g. 50/50 and 33/33 are treated the same (1.0)
-	self->client->stats->normalizedEnergizeAmounts += thisEnergizeEfficiency;
+		float thisEnergizeEfficiency = Com_Clamp(0.0f, 1.0f, ((float)highestAmountEnergizedForAnyone / (float)poweradd)); // e.g. 50/50 and 33/33 are treated the same (1.0)
+		self->client->stats->normalizedEnergizeAmounts += thisEnergizeEfficiency;
+	}
 }
 
 void AutoTHTE(gentity_t *self) {
@@ -5585,7 +5591,7 @@ void WP_ForcePowerStop( gentity_t *self, forcePowers_t forcePower )
 		{
 			G_MuteSound(self->client->ps.fd.killSoundEntIndex[TRACK_CHANNEL_3-50], CHAN_VOICE);
 
-			if (self->client->pers.ragesince && self->client->pers.ragesince < level.time) {
+			if (self->client->stats && self->client->pers.ragesince && self->client->pers.ragesince < level.time) {
 				self->client->stats->rageTimeUsed += level.time - self->client->pers.ragesince;
 			}
 		}
@@ -5603,7 +5609,7 @@ void WP_ForcePowerStop( gentity_t *self, forcePowers_t forcePower )
 			G_MuteSound(self->client->ps.fd.killSoundEntIndex[TRACK_CHANNEL_3-50], CHAN_VOICE);
 			StartForceTimer(self, (int)forcePower, 0);
 
-			if ( self->client->pers.protsince && self->client->pers.protsince < level.time ) {
+			if ( self->client->stats && self->client->pers.protsince && self->client->pers.protsince < level.time ) {
 				self->client->stats->protTimeUsed += level.time - self->client->pers.protsince;
 			}
 		}

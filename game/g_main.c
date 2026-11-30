@@ -4262,10 +4262,12 @@ void LogExit( const char *string ) {
 		if ((cl->ps.powerups[PW_BLUEFLAG] || cl->ps.powerups[PW_REDFLAG]) && !cl->sess.inRacemode){
 			const int thisFlaghold = G_GetAccurateTimerOnTrigger( &cl->pers.teamState.flagsince, &g_entities[level.sortedClients[i]], NULL );
 
-			cl->stats->totalFlagHold += thisFlaghold;
+			if (cl->stats) {
+				cl->stats->totalFlagHold += thisFlaghold;
 
-			if ( thisFlaghold > cl->stats->longestFlagHold )
-				cl->stats->longestFlagHold = thisFlaghold;
+				if ( thisFlaghold > cl->stats->longestFlagHold )
+					cl->stats->longestFlagHold = thisFlaghold;
+			}
 
 			if ( cl->ps.powerups[PW_REDFLAG] ) {
 				// carried the red flag, so blue team
@@ -4277,13 +4279,13 @@ void LogExit( const char *string ) {
 		}
 
 		if ( cl->ps.fd.forcePowersActive & ( 1 << FP_PROTECT ) ) {
-			if ( cl->pers.protsince && cl->pers.protsince < level.time ) {
+			if ( cl->stats && cl->pers.protsince && cl->pers.protsince < level.time ) {
 				cl->stats->protTimeUsed += level.time - cl->pers.protsince;
 			}
 		}
 
 		if (cl->ps.fd.forcePowersActive & (1 << FP_RAGE)) {
-			if (cl->pers.ragesince && cl->pers.ragesince < level.time) {
+			if (cl->stats && cl->pers.ragesince && cl->pers.ragesince < level.time) {
 				cl->stats->rageTimeUsed += level.time - cl->pers.ragesince;
 			}
 		}
@@ -6819,7 +6821,7 @@ qboolean MatchesCtfPositioningData(genericNode_t *node, void *userData) {
 }
 
 static void AddPlayerTick(team_t team, gentity_t *ent) {
-	if (!ent->client)
+	if (!ent->client || !ent->client->stats)
 		return;
 
 	ent->client->stats->msNotPaused += G_FrameMsec();
@@ -6854,7 +6856,7 @@ static void AddPlayerTick(team_t team, gentity_t *ent) {
 	// record our location in everyone else's stats so that people's positioning can only be compared to people they were ingame contemporaneously with
 	for (int i = 0; i < MAX_CLIENTS; i++) {
 		gentity_t *other = &g_entities[i];
-		if (other == ent || !other->inuse || !other->client || other->client->pers.connected != CON_CONNECTED || other->client->sess.sessionTeam != ent->client->sess.sessionTeam)
+		if (other == ent || !other->inuse || !other->client || other->client->pers.connected != CON_CONNECTED || other->client->sess.sessionTeam != ent->client->sess.sessionTeam || !other->client->stats)
 			continue;
 		ctfPositioningData_t *data = ListFind(&other->client->stats->teammatePositioningList, MatchesCtfPositioningData, cl->stats, NULL);
 		if (!data) {
