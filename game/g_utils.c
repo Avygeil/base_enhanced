@@ -841,6 +841,44 @@ angles and bad trails.
 //the entity whose per-frame run is in progress; G_Spawn must not reclaim it
 gentity_t *g_runningEnt = NULL;
 
+//oldest persistent meme mine, homing rocket or sentry (or shield, which isn't in the capped pool); count gets how many there are
+static gentity_t *G_OldestMemeEntity(int *count, qboolean shields) {
+	gentity_t *oldest = NULL;
+	int n = 0;
+
+	if (level.wasRestarted) {
+		if (count)
+			*count = 0;
+		return NULL;
+	}
+	for (int i = MAX_CLIENTS; i < level.num_entities; i++) {
+		gentity_t *e = &g_entities[i];
+
+		if (!e->inuse || !e->classname || e == g_runningEnt)
+			continue;
+		if (!e->parent || !e->parent->client || !e->parent->client->account ||
+			(Q_stricmp(e->parent->client->account->name, "duo") && Q_stricmp(e->parent->client->account->name, "alpha")))
+			continue;
+		if (strcmp(e->classname, "laserTrap") && strcmp(e->classname, "sentryGun") &&
+			(strcmp(e->classname, "rocket_proj") || e->methodOfDeath != MOD_ROCKET_HOMING) &&
+			(!shields || strcmp(e->classname, "item_shield")))
+			continue;
+
+		n++;
+		if (!oldest || e->memeSpawnTime < oldest->memeSpawnTime)
+			oldest = e;
+	}
+	if (count)
+		*count = n;
+	return oldest;
+}
+
+static void G_FreeMemeEntity(gentity_t *e) {
+	if (!strcmp(e->classname, "sentryGun") && e->genericValue3 >= 0 && e->genericValue3 < MAX_CLIENTS && g_entities[e->genericValue3].client)
+		g_entities[e->genericValue3].client->ps.fd.sentryDeployed = qfalse;
+	G_FreeEntity(e);
+}
+
 gentity_t *G_Spawn( void ) {
 	int			i, force;
 	gentity_t	*e;
@@ -868,7 +906,7 @@ gentity_t *G_Spawn( void ) {
 			G_InitGentity( e );
 			return e;
 		}
-		if ( i != MAX_GENTITIES ) {
+		if ( i < ENTITYNUM_MAX_NORMAL ) { // room to grow; only a full table takes the forced pass
 			break;
 		}
 	}
@@ -885,6 +923,16 @@ gentity_t *G_Spawn( void ) {
 		}
 	}
 
+
+	//then a persistent meme mine, rocket, sentry or shield
+	if (i == ENTITYNUM_MAX_NORMAL) {
+		e = G_OldestMemeEntity(NULL, qtrue);
+		if (e) {
+			G_FreeMemeEntity(e);
+			G_InitGentity(e);
+			return e;
+		}
+	}
 
 	if ( i == ENTITYNUM_MAX_NORMAL ) {
 		G_SpewEntList();
@@ -3678,36 +3726,12 @@ gentity_t *GetFC(int team, gentity_t *exclude, qboolean limitLocation, float onl
 //persistent meme mines, homing rockets and sentries share one pool; free the oldest until at most "keep" remain
 void G_CullMemeEntities(int keep) {
 	for (;;) {
-		gentity_t *oldest = NULL;
-		int oldestTime = 0, count = 0;
-
-		for (int i = MAX_CLIENTS; i < level.num_entities; i++) {
-			gentity_t *e = &g_entities[i];
-			int time;
-
-			if (!e->inuse || !e->classname || e == g_runningEnt || level.wasRestarted)
-				continue;
-			if (!e->parent || !e->parent->client || !e->parent->client->account ||
-				(Q_stricmp(e->parent->client->account->name, "duo") && Q_stricmp(e->parent->client->account->name, "alpha")))
-				continue;
-
-			if (strcmp(e->classname, "laserTrap") && strcmp(e->classname, "sentryGun") &&
-				(strcmp(e->classname, "rocket_proj") || e->methodOfDeath != MOD_ROCKET_HOMING))
-				continue;
-			time = e->memeSpawnTime;
-
-			count++;
-			if (!oldest || time < oldestTime) {
-				oldest = e;
-				oldestTime = time;
-			}
-		}
+		int count;
+		gentity_t *oldest = G_OldestMemeEntity(&count, qfalse);
 
 		if (count <= keep || !oldest)
 			return;
-		if (!strcmp(oldest->classname, "sentryGun") && oldest->genericValue3 >= 0 && oldest->genericValue3 < MAX_CLIENTS && g_entities[oldest->genericValue3].client)
-			g_entities[oldest->genericValue3].client->ps.fd.sentryDeployed = qfalse;
-		G_FreeEntity(oldest);
+		G_FreeMemeEntity(oldest);
 	}
 }
 

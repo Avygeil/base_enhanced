@@ -463,6 +463,7 @@ qboolean PlaceShield(gentity_t *playerent)
 			shield->think = CreateShield;
 			shield->nextthink = level.time + 500;	// power up after .5 seconds
 			shield->parent = playerent;
+			shield->memeSpawnTime = level.time;
 
 			// Set team number.
 			shield->s.otherEntityNum2 = playerent->client->sess.sessionTeam;

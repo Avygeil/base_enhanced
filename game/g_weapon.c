@@ -2086,6 +2086,8 @@ static void WP_RepeaterMainFire( gentity_t *ent, vec3_t dir )
 	if (meme) {
 		G_CullMemeEntities(MAX_MEME_THINGS - 1);
 		gentity_t *rocket = WP_FireRocket(ent, qfalse);
+		if (!rocket) // boosted aim refused the shot
+			return;
 		rocket->memeSpawnTime = level.time;
 
 		int clientNum = -1;
