@@ -1903,6 +1903,8 @@ struct gclient_s {
 	int drainDebuffTime;
 
 	gentity_t *bumpedByEnt;
+	gentity_t *goombaStomperPending;	// set by each crash landing: the player standing on our head who stopped a jumppad launch
+	gentity_t *goombaStomper;			// only during the fall damage of that landing
 
 	int forcePowerActiveUntil[NUM_FORCE_POWERS];
 	int rageRecoveryActiveUntil;
@@ -2896,7 +2898,7 @@ void G_AddEvent( gentity_t *ent, int event, int eventParm );
 
 // g_eat.c
 enum { EAT_NONE = 0, EAT_SWIPE, EAT_CARRY, EAT_LIFT };
-enum { CUSTOMOBITUARY_EATEN = 1 };
+enum { CUSTOMOBITUARY_EATEN = 1, CUSTOMOBITUARY_GOOMBA = 2 };
 qboolean DoMemeNonRace( int clientNum );
 void Cmd_Eat_f( gentity_t *ent );
 void G_EatThink( gentity_t *eater );

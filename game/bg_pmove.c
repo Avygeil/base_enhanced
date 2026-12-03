@@ -3551,6 +3551,27 @@ static void PM_CrashLand( void ) {
 	delta = delta*delta * 0.0001;
 
 #ifdef QAGAME
+	/* goomba stomp: a jumppad (touched last pmove frame) set an upward launch speed, a player standing on our head
+	stopped the climb at once, and this "landing" takes that launch speed as its impact speed */
+	if (pm->ps->clientNum < MAX_CLIENTS && g_entities[pm->ps->clientNum].client) {
+		gentity_t *stomper = NULL;
+
+		if (pm->ps->jumppad_ent && pml.previous_velocity[2] > 0) {
+			int i;
+			for (i = 0; i < pm->numtouch; i++) {
+				gentity_t *other = &g_entities[pm->touchents[i]];
+				if (pm->touchents[i] < MAX_CLIENTS && pm->touchents[i] != pm->ps->clientNum && other->inuse && other->client &&
+					other->r.absmin[2] >= pm->ps->origin[2] + pm->maxs[2] - 1) {
+					stomper = other;
+					break;
+				}
+			}
+		}
+		g_entities[pm->ps->clientNum].client->goombaStomperPending = stomper;
+	}
+#endif
+
+#ifdef QAGAME
 	PM_CrashLandEffect();
 #endif
 	// ducking while falling doubles damage

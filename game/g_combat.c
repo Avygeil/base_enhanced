@@ -2505,6 +2505,24 @@ void player_die( gentity_t *self, gentity_t *inflictor, gentity_t *attacker, int
 		attacker = &g_entities[self->client->ps.otherKiller];
 	}
 
+	// goomba stomp (PM_CrashLand): an enemy stomper gets the kill; a teammate is only named in the obituary
+	gentity_t *goombaStomper = NULL;
+	if (meansOfDeath == MOD_FALLING && self->client->goombaStomper) {
+		gentity_t *stomper = self->client->goombaStomper;
+
+		if (stomper != self && stomper->inuse && stomper->client && stomper->client->pers.connected == CON_CONNECTED) {
+			if (g_gametype.integer >= GT_TEAM && OnSameTeam(self, stomper)) {
+				if (self == attacker || !attacker->client)
+					goombaStomper = stomper;
+			}
+			else {
+				attacker = stomper;
+				isBumpKill = qfalse;
+				goombaStomper = stomper;
+			}
+		}
+	}
+
 	qboolean isAirFrag = qfalse;
 	if (self && self->client && self - g_entities < MAX_CLIENTS &&
 		attacker && attacker->client && attacker - g_entities < MAX_CLIENTS &&
@@ -2538,7 +2556,7 @@ void player_die( gentity_t *self, gentity_t *inflictor, gentity_t *attacker, int
 	if (self->client && self->client->stats && (!attacker || self == attacker))
 		++self->client->stats->selfkills;
 
-	if (meansOfDeath == MOD_CRUSH || meansOfDeath == MOD_FALLING || meansOfDeath == MOD_TRIGGER_HURT || meansOfDeath == MOD_UNKNOWN || meansOfDeath == MOD_SUICIDE) {
+	if (!goombaStomper && (meansOfDeath == MOD_CRUSH || meansOfDeath == MOD_FALLING || meansOfDeath == MOD_TRIGGER_HURT || meansOfDeath == MOD_UNKNOWN || meansOfDeath == MOD_SUICIDE)) {
 		if (attacker && self != attacker && self->client && attacker->client && self->client->sess.sessionTeam == OtherTeam(attacker->client->sess.sessionTeam)) {
 			if (self->client->stats)
 				++self->client->stats->pitted;
@@ -2618,6 +2636,10 @@ void player_die( gentity_t *self, gentity_t *inflictor, gentity_t *attacker, int
 			ent->s.userInt1 = 1;
 		if (isAirFrag && g_creditAirKills.integer)
 			ent->s.userInt2 = 1;
+		if (goombaStomper) {
+			ent->s.emplacedOwner = CUSTOMOBITUARY_GOOMBA;
+			ent->s.otherEntityNum2 = goombaStomper->s.number; // the teammate case leaves the kill credit as it was
+		}
 
 		G_ApplyRaceBroadcastsToEvent( self, ent );
 		G_ObitResendRecord( ent );
