@@ -1965,6 +1965,10 @@ void ClientEvents( gentity_t *ent, int oldEventSequence ) {
 			{
 				int delta = client->ps.eventParms[ i & (MAX_PS_EVENTS-1) ];
 				qboolean knockDownage = qfalse;
+				gentity_t *stomper = ent->client ? ent->client->goombaStomperPending : NULL;
+
+				if (ent->client)
+					ent->client->goombaStomperPending = NULL;
 
 				if (ent->client && ent->client->ps.fallingToDeath)
 				{
@@ -2016,7 +2020,9 @@ void ClientEvents( gentity_t *ent, int oldEventSequence ) {
 
 				//VectorSet (dir, 0, 0, 1);
 				ent->pain_debounce_time = level.time + 200;	// no normal pain sound
+				ent->client->goombaStomper = stomper; // player_die credits the stomper
 				G_Damage (ent, NULL, NULL, NULL, NULL, damage, DAMAGE_NO_ARMOR, MOD_FALLING);
+				ent->client->goombaStomper = NULL;
 
 				if (ent->health < 1)
 				{

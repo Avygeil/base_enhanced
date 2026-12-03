@@ -63,6 +63,10 @@ extern int bg_timesyncBase;
 static const char *ttBotNames[2] = { "TickA", "TickB" };
 static const char *ttBotTeams[2] = { "red", "blue" };
 static const team_t ttBotTeamNums[2] = { TEAM_RED, TEAM_BLUE };
+static qboolean TT_SameTeams(void);
+// goomba_team: both bots on red
+#define TT_BOT_TEAM(idx)		(TT_SameTeams() ? ttBotTeams[0] : ttBotTeams[idx])
+#define TT_BOT_TEAMNUM(idx)		(TT_SameTeams() ? ttBotTeamNums[0] : ttBotTeamNums[idx])
 
 static gentity_t *TT_SpawnSynthetic(const char *classname);
 static void TT_RecallSaber(gentity_t *owner);
@@ -2786,6 +2790,142 @@ scenario table
 ============================================================================
 */
 
+/*
+============================================================================
+goomba: the jumppad "goomba stomp" (PM_CrashLand). Victim A on a jumppad's floor, stomper B a gap above A's head with
+a vertical speed; every case logs A's state before each command and whether A died (the kill line shows the credit).
+goomba_team: the same with both bots on red
+============================================================================
+*/
+
+extern void trigger_push_touch(gentity_t *self, gentity_t *other, trace_t *trace);
+
+static const float ttGoombaGaps[] = { 0, 0.125f, 0.5f, 1, 2, 4, 8, 16, 32, 64 };
+static const float ttGoombaVz[] = { 0, -400 };
+#define TT_GOOMBA_NGAPS		ARRAY_LEN(ttGoombaGaps)
+#define TT_GOOMBA_NVZ		ARRAY_LEN(ttGoombaVz)
+#define TT_GOOMBA_NCASES	(TT_GOOMBA_NGAPS * TT_GOOMBA_NVZ * 2)
+#define TT_GOOMBA_CASE_MSEC	1200
+#define TT_GOOMBA_LOG_MSEC	400
+
+static int ttGoombaCase, ttGoombaCaseStart, ttGoombaDied, ttGoombaCmds;
+static vec3_t ttGoombaFloor;
+
+static qboolean TTS_Goomba(void) {
+	int want = trap_Cvar_VariableIntegerValue("tt_gpad"), n = 0, i;
+	gentity_t *pad = NULL;
+	vec3_t top, bottom;
+	trace_t tr;
+
+	for (i = MAX_CLIENTS; i < level.num_entities; i++) {
+		gentity_t *e = &g_entities[i];
+		if (!e->inuse || e->touch != trigger_push_touch || (e->spawnflags & 4))
+			continue;
+		if (n++ == want) {
+			pad = e;
+			break;
+		}
+	}
+	if (!pad)
+		return TT_Fail("no jumppad %d", want);
+
+	VectorSet(top, (pad->r.absmin[0] + pad->r.absmax[0]) * 0.5f, (pad->r.absmin[1] + pad->r.absmax[1]) * 0.5f, pad->r.absmax[2] + 64);
+	VectorCopy(top, bottom);
+	bottom[2] = pad->r.absmin[2] - 128;
+	trap_Trace(&tr, top, ttHullMins, ttHullMaxs, bottom, ENTITYNUM_NONE, MASK_PLAYERSOLID);
+	if (tr.startsolid || tr.allsolid || tr.fraction == 1.0f)
+		return TT_Fail("no floor under jumppad %d: absmin %.0f %.0f %.0f absmax %.0f %.0f %.0f start %d all %d frac %.2f", want,
+			pad->r.absmin[0], pad->r.absmin[1], pad->r.absmin[2], pad->r.absmax[0], pad->r.absmax[1], pad->r.absmax[2],
+			tr.startsolid, tr.allsolid, tr.fraction);
+	VectorCopy(tr.endpos, ttGoombaFloor);
+
+	G_LogPrintf("[tick] goomba_pad num=%d push=%.1f,%.1f,%.1f absmin=%.1f,%.1f,%.1f absmax=%.1f,%.1f,%.1f floor=%.2f,%.2f,%.2f gravity=%d\n",
+		pad->s.number, pad->s.origin2[0], pad->s.origin2[1], pad->s.origin2[2],
+		pad->r.absmin[0], pad->r.absmin[1], pad->r.absmin[2], pad->r.absmax[0], pad->r.absmax[1], pad->r.absmax[2],
+		ttGoombaFloor[0], ttGoombaFloor[1], ttGoombaFloor[2], g_gravity.integer);
+
+	ttGoombaCase = 0;
+	ttGoombaCaseStart = 0;
+	return qtrue;
+}
+
+static void TT_GoombaEndCase(void) {
+	gentity_t *a = TT_A();
+	G_LogPrintf("[tick] goomba_case case=%d gap=%.3f vz=%.0f crouch=%d died=%d dt=%d cmds=%d hp=%d\n", ttGoombaCase,
+		ttGoombaGaps[ttGoombaCase % TT_GOOMBA_NGAPS], ttGoombaVz[(ttGoombaCase / TT_GOOMBA_NGAPS) % TT_GOOMBA_NVZ],
+		ttGoombaCase / (TT_GOOMBA_NGAPS * TT_GOOMBA_NVZ), ttGoombaDied ? 1 : 0, ttGoombaDied, ttGoombaCmds, a->health);
+	ttGoombaCase++;
+}
+
+static void TT_GoombaStartCase(void) {
+	gentity_t *a = TT_A(), *b = TT_B();
+	float gap = ttGoombaGaps[ttGoombaCase % TT_GOOMBA_NGAPS];
+	float vz = ttGoombaVz[(ttGoombaCase / TT_GOOMBA_NGAPS) % TT_GOOMBA_NVZ];
+	int crouch = ttGoombaCase / (TT_GOOMBA_NGAPS * TT_GOOMBA_NVZ);
+	float aMaxs = crouch ? CROUCH_MAXS_2 : DEFAULT_MAXS_2;
+	vec3_t bOrg;
+
+	TT_ResetBot(TT_BOT_A);
+	TT_ResetBot(TT_BOT_B);
+	a->flags &= ~FL_GODMODE;
+	b->flags &= ~FL_GODMODE;
+	a->client->ps.stats[STAT_ARMOR] = 0;
+	if (crouch) {
+		TT.botUpmove[TT_BOT_A] = -127;
+		a->client->ps.pm_flags |= PMF_DUCKED;
+		a->r.maxs[2] = CROUCH_MAXS_2;
+	}
+	TT_Place(a, ttGoombaFloor, 0, 0);
+	VectorCopy(ttGoombaFloor, bOrg);
+	bOrg[2] += aMaxs + gap - DEFAULT_MINS_2;
+	TT_Place(b, bOrg, 0, 0);
+	b->client->ps.velocity[2] = vz;
+	{
+		trace_t tr;
+		trap_Trace(&tr, bOrg, ttHullMins, ttHullMaxs, bOrg, b->s.number, MASK_PLAYERSOLID);
+		if (tr.startsolid || tr.allsolid)
+			G_LogPrintf("[tick] goomba_note case=%d stomper placed in solid (ent %d)\n", ttGoombaCase, tr.entityNum);
+	}
+
+	ttGoombaCaseStart = level.time;
+	ttGoombaDied = 0;
+	ttGoombaCmds = 0;
+	G_LogPrintf("[tick] goomba_start case=%d t=%d az=%.3f bz=%.3f gap=%.3f vz=%.0f crouch=%d\n", ttGoombaCase, level.time,
+		a->client->ps.origin[2], b->client->ps.origin[2], gap, vz, crouch);
+}
+
+static void TTF_Goomba(void) {
+	gentity_t *a = TT_A();
+
+	if (ttGoombaCaseStart && !ttGoombaDied && (a->health <= 0 || a->client->ps.pm_type == PM_DEAD))
+		ttGoombaDied = level.time - ttGoombaCaseStart;
+
+	if (!ttGoombaCaseStart || level.time - ttGoombaCaseStart >= TT_GOOMBA_CASE_MSEC) {
+		if (ttGoombaCaseStart)
+			TT_GoombaEndCase();
+		if (ttGoombaCase >= (int)TT_GOOMBA_NCASES) {
+			ttGoombaCaseStart = 0;
+			TT.endTime = level.time;
+			return;
+		}
+		TT_GoombaStartCase();
+	}
+}
+
+// before each of the victim's commands: its state after the previous pmove and trigger touches
+static void TTC_Goomba(int idx, int c) {
+	gentity_t *a = TT_A(), *b = TT_B();
+
+	if (idx != TT_BOT_A || !ttGoombaCaseStart)
+		return;
+	ttGoombaCmds++;
+	if (c - ttGoombaCaseStart > TT_GOOMBA_LOG_MSEC)
+		return;
+	G_LogPrintf("[tick] goomba_cmd case=%d c=%d az=%.3f avz=%.1f ag=%d hp=%d bz=%.3f bvz=%.1f bg=%d jp=%d\n", ttGoombaCase, c - ttGoombaCaseStart,
+		a->client->ps.origin[2], a->client->ps.velocity[2], a->client->ps.groundEntityNum, a->health,
+		b->client->ps.origin[2], b->client->ps.velocity[2], b->client->ps.groundEntityNum, a->client->ps.jumppad_ent);
+}
+
 static const tickTestScenario_t ttScenarios[] = {
 	{ "station_health",			TTS_StationHealth,		TTF_StationHealth,		NULL,		2 },
 	{ "station_shield",			TTS_StationShield,		TTF_StationShield,		NULL,		2 },
@@ -2833,6 +2973,8 @@ static const tickTestScenario_t ttScenarios[] = {
 	{ "mover",					TTS_Mover,				TTF_Nothing,			NULL,		1 },
 	{ "mover_reverse",			TTS_MoverReverse,		TTF_MoverReverse,		NULL,		1 },
 	{ "npc",					TTS_Npc,				TTF_Npc,				TTT_Npc,	2 },
+	{ "goomba",					TTS_Goomba,				TTF_Goomba,				NULL,		2,	0,	TTC_Goomba },
+	{ "goomba_team",				TTS_Goomba,				TTF_Goomba,				NULL,		2,	0,	TTC_Goomba },
 	{ "saber",					TTS_Saber,				TTF_Nothing,			NULL,		2,	0,	TTC_Saber },
 	{ "saber_clash",			TTS_SaberClash,			TTF_Nothing,			NULL,		2,	0,	TTC_SaberClash },
 	{ "saberthrow",				TTS_SaberThrow,			TTF_SaberThrow,			NULL,		2 },
@@ -2863,6 +3005,10 @@ static const tickTestScenario_t ttScenarios[] = {
 };
 
 static const int ttNumScenarios = ARRAY_LEN(ttScenarios);
+
+static qboolean TT_SameTeams(void) {
+	return TT.active && TT.name && !Q_stricmp(TT.name, "goomba_team");
+}
 
 static int TT_ScenarioArg(void) {
 	return ttScenarios[TT.scenario].arg;
@@ -2961,7 +3107,7 @@ static qboolean TT_BotsReady(int needed) {
 		if (num < 0) {
 			TT.haveBot[idx] = qfalse;
 			if (!TT.botRequested[idx]) {
-				trap_SendConsoleCommand(EXEC_APPEND, va("addbot Desann 1 %s 0 %s\n", ttBotTeams[idx], ttBotNames[idx]));
+				trap_SendConsoleCommand(EXEC_APPEND, va("addbot Desann 1 %s 0 %s\n", TT_BOT_TEAM(idx), ttBotNames[idx]));
 				TT.botRequested[idx] = qtrue;
 			}
 			ready = qfalse;
@@ -2973,9 +3119,9 @@ static qboolean TT_BotsReady(int needed) {
 			ready = qfalse;
 			continue;
 		}
-		if (e->client->sess.sessionTeam != ttBotTeamNums[idx]) {
+		if (e->client->sess.sessionTeam != TT_BOT_TEAMNUM(idx)) {
 			if (level.time >= TT.botTeamRetry[idx]) {
-				SetTeam(e, (char *)ttBotTeams[idx]);
+				SetTeam(e, (char *)TT_BOT_TEAM(idx));
 				TT.botTeamRetry[idx] = level.time + 1000;
 			}
 			ready = qfalse;
@@ -3000,7 +3146,7 @@ static qboolean TT_BotValid(int idx) {
 		return qfalse;
 	e = TT_Bot(idx);
 	return e->inuse && e->client && e->client->pers.connected == CON_CONNECTED &&
-		e->client->sess.sessionTeam == ttBotTeamNums[idx];
+		e->client->sess.sessionTeam == TT_BOT_TEAMNUM(idx);
 }
 
 // a thrown or knocked-away saber goes back in the owner's hand as a catch would (ClientSpawn leaves it alone)

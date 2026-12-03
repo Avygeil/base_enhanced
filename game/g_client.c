@@ -3331,7 +3331,7 @@ void G_BroadcastServerFeatureList( int clientNum ) {
 		featureListConfigString[len - 1] = '\0';
 
 	trap_SetConfigstring(CS_SERVERFEATURELIST, featureListConfigString);
-	trap_SetConfigstring(CS_CUSTOMOBITUARIES, va("cobt \"was eaten by\" %d", CUSTOMOBITUARY_EATEN));
+	trap_SetConfigstring(CS_CUSTOMOBITUARIES, va("cobt \"was eaten by\" %d \"was goomba stomped by\" %d", CUSTOMOBITUARY_EATEN, CUSTOMOBITUARY_GOOMBA));
 
 	if (*trap_kd_numunique())
 		trap_SetConfigstring( CS_ENHANCEDLOCATIONS, locationsListConfigString);
