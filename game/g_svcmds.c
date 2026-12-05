@@ -5850,6 +5850,21 @@ qboolean	ConsoleCommand( void ) {
 		return qtrue;
 	}
 
+	if (!Q_stricmp(cmd, "be_migrate_save")) {
+		Svcmd_MigrateSave_f();
+		return qtrue;
+	}
+
+	if (!Q_stricmp(cmd, "be_migrate_presession")) {
+		Svcmd_MigratePreSession_f();
+		return qtrue;
+	}
+
+	if (!Q_stricmp(cmd, "be_migrate_load")) {
+		Svcmd_MigrateLoad_f();
+		return qtrue;
+	}
+
 	if (g_dedicated.integer) {
 		if (Q_stricmp (cmd, "say") == 0) {
 			trap_SendServerCommand( -1, va("print \"server: %s\n\"", ConcatArgs(1) ) );

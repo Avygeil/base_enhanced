@@ -5861,6 +5861,9 @@ void ClientThink( int clientNum,usercmd_t *ucmd ) {
 			// add the wall time since the frame so the anchor is not a frame late
 			pers->lastPacketLevelTime = level.frameStartTime ? level.time + Com_Clampi(0, G_FrameMsec(), ms - level.frameStartTime) : level.time;
 		}
+		if ( !g_inMigrateImport ) {
+			BE_MigrateOnClientThink( ent );
+		}
 	}
 
 	if ( !(ent->r.svFlags & SVF_BOT) && !g_synchronousClients.integer ) {

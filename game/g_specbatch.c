@@ -682,4 +682,12 @@ void G_SpecBatch_Intermission( void ) {
 	sbKeyOut = qtrue;	// a level that goes on after intermission (no map change) must not use a revealed key
 }
 
+int G_SpecBatch_GetSeq( void ) {
+	return sbSeq;
+}
+
+void G_SpecBatch_SetSeq( int seq ) {
+	sbSeq = seq;
+}
+
 #endif

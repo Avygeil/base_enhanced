@@ -1029,24 +1029,81 @@ static qboolean LinkLineOfSightLocations(void) {
 		targetLoc->teamowner = data.teamOwner[i];
 	}
 
-	// build the kd tree
-	for (int i = 0; i < data.dimensionSize[0]; i++) {
-		for (int j = 0; j < data.dimensionSize[1]; j++) {
-			for (int k = 0; k < data.dimensionSize[2]; k++) {
-				if (PointIsDeleted(i, j, k) || PointIsStartSolid(i, j, k))
-					continue;
+	// build the kd tree (shuffle insertion order so the unbalanced kd-tree stays near-balanced instead of degenerating on sorted grid coordinates)
+	{
+		size_t pointCount = 0;
+		for (int i = 0; i < data.dimensionSize[0]; i++) {
+			for (int j = 0; j < data.dimensionSize[1]; j++) {
+				for (int k = 0; k < data.dimensionSize[2]; k++) {
+					if (!PointIsDeleted(i, j, k) && !PointIsStartSolid(i, j, k))
+						pointCount++;
+				}
+			}
+		}
 
-				enhancedLocationPoint_t *arrPoint = &data.pointsArr[i][j][k];
+		typedef struct {
+			vec3_t pos;
+			int locIndex;
+		} kdInsertPoint_t;
 
+		kdInsertPoint_t *pts = (pointCount > 0) ? (kdInsertPoint_t *)malloc(pointCount * sizeof(*pts)) : NULL;
+		if (pts) {
+			size_t idx = 0;
+			for (int i = 0; i < data.dimensionSize[0]; i++) {
 				float x = data.mins[0] + (i * data.incrementSize);
-				float y = data.mins[1] + (j * data.incrementSize);
-				float z = data.mins[2] + (k * data.incrementSize);
-				vec3_t point = { x, y, z };
+				for (int j = 0; j < data.dimensionSize[1]; j++) {
+					float y = data.mins[1] + (j * data.incrementSize);
+					for (int k = 0; k < data.dimensionSize[2]; k++) {
+						if (PointIsDeleted(i, j, k) || PointIsStartSolid(i, j, k))
+							continue;
 
-				enhancedLocation_t *targetLoc = trap_kd_dataptr(arrPoint->data - 1);
-				trap_kd_insertf(point, targetLoc);
+						enhancedLocationPoint_t *arrPoint = &data.pointsArr[i][j][k];
+						pts[idx].pos[0] = x;
+						pts[idx].pos[1] = y;
+						pts[idx].pos[2] = data.mins[2] + (k * data.incrementSize);
+						pts[idx].locIndex = arrPoint->data - 1;
+						idx++;
+					}
+				}
+			}
 
-				level.locations.enhanced.numTotal++;
+			unsigned int rng = 0x9E3779B9u;
+			for (size_t n = idx; n > 1; n--) {
+				rng ^= rng << 13;
+				rng ^= rng >> 17;
+				rng ^= rng << 5;
+				size_t swapIdx = (size_t)(rng % n);
+				kdInsertPoint_t tmp = pts[n - 1];
+				pts[n - 1] = pts[swapIdx];
+				pts[swapIdx] = tmp;
+			}
+
+			for (size_t n = 0; n < idx; n++) {
+				enhancedLocation_t *targetLoc = trap_kd_dataptr(pts[n].locIndex);
+				trap_kd_insertf(pts[n].pos, targetLoc);
+			}
+			level.locations.enhanced.numTotal += (int)idx;
+			free(pts);
+		} else {
+			for (int i = 0; i < data.dimensionSize[0]; i++) {
+				for (int j = 0; j < data.dimensionSize[1]; j++) {
+					for (int k = 0; k < data.dimensionSize[2]; k++) {
+						if (PointIsDeleted(i, j, k) || PointIsStartSolid(i, j, k))
+							continue;
+
+						enhancedLocationPoint_t *arrPoint = &data.pointsArr[i][j][k];
+
+						float x = data.mins[0] + (i * data.incrementSize);
+						float y = data.mins[1] + (j * data.incrementSize);
+						float z = data.mins[2] + (k * data.incrementSize);
+						vec3_t point = { x, y, z };
+
+						enhancedLocation_t *targetLoc = trap_kd_dataptr(arrPoint->data - 1);
+						trap_kd_insertf(point, targetLoc);
+
+						level.locations.enhanced.numTotal++;
+					}
+				}
 			}
 		}
 	}

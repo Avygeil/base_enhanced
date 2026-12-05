@@ -3218,7 +3218,8 @@ void G_BroadcastServerFeatureList( int clientNum ) {
 		"toggleBots \"Toggles seeing aim practice bots\" "
 		"hideRacers \"Hides racers\" "
 		"showRacers \"Shows racers\" "
-		"toggleRacers \"Toggles seeing racers\"";
+		"toggleRacers \"Toggles seeing racers\" "
+		"regions \"Lists available server regions\"";
 
 	if (clientNum != -1) // we call this function with -1 clientNum to just do the global stuff
 		trap_SendServerCommand(clientNum, commandListCmd);
@@ -3337,10 +3338,17 @@ void G_BroadcastServerFeatureList( int clientNum ) {
 	if (*trap_kd_numunique())
 		trap_SetConfigstring( CS_ENHANCEDLOCATIONS, locationsListConfigString);
 
-	qboolean gotCustomVote = qfalse;
-	static char customVotesStr[MAX_TOKEN_CHARS] = "cuvo ";
+	G_UpdateCustomVotesConfigstring();
+}
+
+void G_UpdateCustomVotesConfigstring( void ) {
+	char customVotesStr[MAX_TOKEN_CHARS];
+	char registeredCmds[MAX_CUSTOM_VOTES][256];
+	int numVotes = 0;
+
+	Q_strncpyz(customVotesStr, "cuvo ", sizeof(customVotesStr));
 	if (g_customVotes.integer) {
-		for (int i = 0; i < MAX_CUSTOM_VOTES; i++) {
+		for (int i = 0; i < MAX_CUSTOM_VOTES && numVotes < MAX_CUSTOM_VOTES; i++) {
 			// get the command
 			char cmdBuf[256] = { 0 };
 			trap_Cvar_VariableStringBuffer(va("g_customVote%d_command", i + 1), cmdBuf, sizeof(cmdBuf));
@@ -3359,14 +3367,59 @@ void G_BroadcastServerFeatureList( int clientNum ) {
 			if (!labelBuf[0])
 				continue;
 
-			// append to the overall string
-			if (gotCustomVote)
-				Q_strcat(customVotesStr, sizeof(customVotesStr), " "); // prepend a space if not the first one
-			Q_strcat(customVotesStr, sizeof(customVotesStr), va("\"%s\" \"%s\"", cmdBuf, labelBuf));
-			gotCustomVote = qtrue;
+			const char *entry = va("%s\"%s\" \"%s\"", numVotes > 0 ? " " : "", cmdBuf, labelBuf);
+			if (strlen(customVotesStr) + strlen(entry) >= sizeof(customVotesStr))
+				break;
+
+			Q_strcat(customVotesStr, sizeof(customVotesStr), entry);
+			Q_strncpyz(registeredCmds[numVotes], cmdBuf, sizeof(registeredCmds[numVotes]));
+			numVotes++;
+		}
+
+		// Auto-register available migration regions as NewMod custom server votes
+		if (g_allow_vote_region.integer && numVotes < MAX_CUSTOM_VOTES) {
+			char regionsRaw[256] = { 0 };
+			char codes[32][20];
+			trap_Cvar_VariableStringBuffer("sv_migrateRegions", regionsRaw, sizeof(regionsRaw));
+			int numCodes = G_ParseAvailableRegions(regionsRaw, codes, 32);
+			if (numCodes >= 2) {
+				for (int r = 0; r < numCodes && numVotes < MAX_CUSTOM_VOTES; r++) {
+					char cmdBuf[64];
+					char altCmdBuf[64];
+					char labelBuf[96];
+					const char *friendly;
+					qboolean duplicate = qfalse;
+
+					Com_sprintf(cmdBuf, sizeof(cmdBuf), "region %s", codes[r]);
+					Com_sprintf(altCmdBuf, sizeof(altCmdBuf), "migrate %s", codes[r]);
+					for (int j = 0; j < numVotes; j++) {
+						if (!Q_stricmp(registeredCmds[j], cmdBuf) || !Q_stricmp(registeredCmds[j], altCmdBuf)) {
+							duplicate = qtrue;
+							break;
+						}
+					}
+					if (duplicate)
+						continue;
+
+					friendly = G_RegionFriendlyName(codes[r]);
+					if (Q_stricmp(friendly, codes[r])) {
+						Com_sprintf(labelBuf, sizeof(labelBuf), "Region: %s (%s)", friendly, codes[r]);
+					} else {
+						Com_sprintf(labelBuf, sizeof(labelBuf), "Region: %s", codes[r]);
+					}
+
+					const char *entry = va("%s\"%s\" \"%s\"", numVotes > 0 ? " " : "", cmdBuf, labelBuf);
+					if (strlen(customVotesStr) + strlen(entry) >= sizeof(customVotesStr))
+						break;
+
+					Q_strcat(customVotesStr, sizeof(customVotesStr), entry);
+					Q_strncpyz(registeredCmds[numVotes], cmdBuf, sizeof(registeredCmds[numVotes]));
+					numVotes++;
+				}
+			}
 		}
 	}
-	trap_SetConfigstring(CS_CUSTOMVOTES, gotCustomVote ? customVotesStr : "");
+	trap_SetConfigstring(CS_CUSTOMVOTES, numVotes > 0 ? customVotesStr : "");
 }
 #endif
 
@@ -3715,7 +3768,7 @@ void ClientBegin( int clientNum, qboolean allowTeamReset ) {
 		ClientSpawn( ent );
 	}
 
-	if ( client->sess.sessionTeam != TEAM_SPECTATOR ) {
+	if ( client->sess.sessionTeam != TEAM_SPECTATOR && !g_inMigrateImport ) {
 		// send event
 		tent = G_TempEntity( ent->client->ps.origin, EV_PLAYER_TELEPORT_IN );
 		tent->s.clientNum = ent->s.clientNum;
@@ -5391,7 +5444,9 @@ void ClientSpawn(gentity_t *ent) {
 	if ( ent->client->sess.sessionTeam == TEAM_SPECTATOR ) {
 
 	} else {
-		G_KillBox( ent );
+		if ( !g_inMigrateImport ) {
+			G_KillBox( ent );
+		}
 		trap_LinkEntity (ent);
 
 		// force the base weapon up
@@ -5692,6 +5747,7 @@ void ClientDisconnect( int clientNum ) {
 	G_RemoveQueuedBotBegin( clientNum );
 	G_MultiSpec_ClientGone( clientNum );
 	G_ObitResendClientReset( clientNum );
+	BE_MigrateOnClientDisconnect( clientNum );
 
 	ent = g_entities + clientNum;
 	if ( !ent->client ) {

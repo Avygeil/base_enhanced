@@ -1443,6 +1443,11 @@ typedef struct {
 } barredOrForcedPickablePlayer_t;
 
 typedef struct {
+	node_t		node;
+	int			accountId;
+} mutedPlayer_t;
+
+typedef struct {
 	permutationOfTeams_t *permutation;
 	ctfPosition_t			pos;
 	char					letter;
@@ -3148,7 +3153,10 @@ qboolean SpotWouldTelefrag( gentity_t *spot );
 void NormalizeName(const char *in, char *out, int outSize, int colorlessSize);
 #ifdef NEWMOD_SUPPORT
 void G_BroadcastServerFeatureList(int clientNum);
+void G_UpdateCustomVotesConfigstring(void);
 #endif
+const char *G_RegionFriendlyName(const char *code);
+int G_ParseAvailableRegions(const char *cvarStr, char codes[][20], int maxCodes);
 void G_PrintWelcomeMessage(gclient_t* client);
 extern gentity_t *gJMSaberEnt;
 void TellPlayerToRateMap(gclient_t *client);
@@ -3654,6 +3662,14 @@ void TickTest_BotThink(int clientNum, usercmd_t *cmd);
 int TickTest_CmdLimit(int idx);
 void TickTest_ApplyPin(int idx);
 void Svcmd_TickTest_f(void);
+extern qboolean g_inMigrateImport;
+void Svcmd_MigrateSave_f(void);
+void Svcmd_MigratePreSession_f(void);
+void Svcmd_MigrateLoad_f(void);
+void BE_MigrateFrame(void);
+void BE_MigrateOnClientThink(gentity_t *ent);
+void BE_MigrateOnClientDisconnect(int clientNum);
+qboolean BE_ShouldFreezeMover(gentity_t *ent);
 
 #define	FOFS(x) ((int)&(((gentity_t *)0)->x))
 
@@ -3961,6 +3977,8 @@ void		G_SpecBatch_Sample( int clientNum, const char *token );
 void		G_SpecBatch_Frame( void );
 void		G_SpecBatch_Intermission( void );
 void		G_SpecBatch_Restored( int clientNum );
+int			G_SpecBatch_GetSeq( void );
+void		G_SpecBatch_SetSeq( int seq );
 int			G_MultiSpec_GaveUntil( int clientNum, int which );
 #endif
 
@@ -4080,6 +4098,9 @@ extern vmCvar_t     g_allow_vote_mapvote;
 extern vmCvar_t     g_allow_vote_warmup;
 extern vmCvar_t     g_allow_vote_boon;
 extern vmCvar_t     g_allow_vote_instagib;
+extern vmCvar_t     g_allow_vote_region;
+extern vmCvar_t     g_vote_region_cooldown;
+extern int          g_lastRegionMigrateTime;
 extern vmCvar_t		g_default_capturedifflimit;
 extern vmCvar_t		g_enable_maprandom_wildcard;
 extern vmCvar_t		g_redirectDoWarmupVote;
