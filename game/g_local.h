@@ -1098,8 +1098,11 @@ typedef enum {
 } genCmdType_t;
 
 void G_StoreTrail(gentity_t *ent);
+void G_StoreSent(gentity_t *ent);
+qboolean G_SentOrigin(int clientNum, int time, vec3_t origin);
 void G_ResetTrail(gentity_t *ent);
 void G_TimeShiftClient(gentity_t *ent, int time, qboolean timeshiftAnims);
+void G_StoreSentAimBots(void);
 void G_TimeShiftAllClients(int time, gentity_t *skip, qboolean timeshiftAnims);
 int G_UnlagTime(gentity_t *ent);
 void G_UnTimeShiftClient(gentity_t *ent, qboolean timeshiftAnims);
@@ -1113,6 +1116,18 @@ typedef struct { //Should this store their g2 anim? for proper g2 sync?
 	int		time, torsoAnim, torsoTimer, legsAnim, legsTimer;
 	float	realAngle; //Only the [YAW] is ever used for hit detection
 } clientTrail_t;
+
+// what one frame's snapshot says about a player, for g_unlaggedRewind
+typedef struct {
+	int				time; // level.time of the frame; 0 = unused
+	trajectory_t	pos;
+	vec3_t			mins, maxs;
+	int				torsoAnim, torsoTimer, legsAnim, legsTimer;
+	float			realAngle;
+	int				teleportBit;
+} clientSent_t;
+#define MAX_UNLAGGED_SENT	(256)
+#define MAX_UNLAGGED_SENT_NPCS	(8) // aim practice bots
 
 //
 // g_stats.c
@@ -2428,6 +2443,9 @@ typedef struct {
 		clientTrail_t	saved; // used to restore after time shift
 	} unlagged[MAX_GENTITIES];
 	int		lastThinkRealTime[MAX_GENTITIES];
+	int				unlaggedSentHead[MAX_CLIENTS + MAX_UNLAGGED_SENT_NPCS];
+	clientSent_t	unlaggedSent[MAX_CLIENTS + MAX_UNLAGGED_SENT_NPCS][MAX_UNLAGGED_SENT];
+	int				unlaggedSentNpc[MAX_UNLAGGED_SENT_NPCS]; // entity number using each npc slot, 0 = free
 
 	qboolean		instagibMap;
 
@@ -4306,6 +4324,7 @@ extern vmCvar_t	   g_unlaggedOffset;
 extern vmCvar_t	   g_unlaggedDebug;
 #endif
 extern vmCvar_t	   g_unlaggedFix;
+extern vmCvar_t	   g_unlaggedRewind;
 
 #define MAX_CUSTOM_VOTES	(10)
 extern vmCvar_t    g_customVotes;

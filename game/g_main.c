@@ -207,6 +207,7 @@ vmCvar_t	g_unlaggedOffset;
 vmCvar_t	g_unlaggedDebug;
 #endif
 vmCvar_t	g_unlaggedFix;
+vmCvar_t	g_unlaggedRewind;
 
 vmCvar_t	g_customVotes;
 vmCvar_t	g_customVote1_command;
@@ -1501,6 +1502,7 @@ static cvarTable_t		gameCvarTable[] = {
 	{ &g_unlaggedDebug, "g_unlaggedDebug", "0", CVAR_ARCHIVE, 0, qtrue },
 #endif
 	{ &g_unlaggedFix, "g_unlaggedFix", "0", CVAR_ARCHIVE, 0, qtrue },
+	{ &g_unlaggedRewind, "g_unlaggedRewind", "0", CVAR_ARCHIVE, 0, qtrue },
 
 	{ &g_printCountry, "g_printCountry", "1", CVAR_ARCHIVE, 0, qtrue },
 	{ &g_redirectWrongThTeBinds, "g_redirectWrongThTeBinds", "1", CVAR_ARCHIVE, 0, qtrue },
@@ -8458,6 +8460,7 @@ void G_RunFrame( int levelTime ) {
 			ClientEndFrame( ent );
 		}
 	}
+	G_StoreSentAimBots();
 	G_MultiSpec_Sweep();	// before the snapshots: somebody put on a team this frame keeps no view entities
 
 	if (level.tickTest.active)
