@@ -180,18 +180,29 @@ static int MS_NextTarget( multiSpec_t *m, int half, int from, int dir, qboolean 
 	return order[pos];
 }
 
-// a dropped flag lying in a kill trigger, untouched since it was dropped long enough: the action is at its stand
+// a dropped flag in a kill trigger, or fallen out of the bottom of one with no floor below, untouched since
+// it was dropped long enough: the action is at its stand
 static qboolean MS_FlagOverboard( const gentity_t *flag ) {
 	int touch[MAX_GENTITIES], n, i;
+	vec3_t maxs, down;
+	trace_t tr;
 
 	if ( level.time - flag->iDroppedTime < MS_OVERBOARD_MS ) {
 		return qfalse;
 	}
-	n = trap_EntitiesInBox( flag->r.absmin, flag->r.absmax, touch, MAX_GENTITIES );
+	VectorCopy( flag->r.absmax, maxs );
+	VectorCopy( flag->r.currentOrigin, down );
+	down[2] -= 65536.0f;
+	trap_Trace( &tr, flag->r.currentOrigin, NULL, NULL, down, flag->s.number, CONTENTS_SOLID );
+	if ( tr.fraction >= 1.0f && !tr.startsolid ) {
+		maxs[2] = MAX_WORLD_COORD;	// over the void: any trigger above, it has fallen through
+	}
+	n = trap_EntitiesInBox( flag->r.absmin, maxs, touch, MAX_GENTITIES );
 	for ( i = 0; i < n; i++ ) {
 		const gentity_t *t = &g_entities[touch[i]];
 
-		if ( t->inuse && t->r.linked && t->classname && !Q_stricmp( t->classname, "trigger_hurt" ) && t->damage >= 100 ) {
+		if ( t->inuse && t->r.linked && t->classname && !Q_stricmp( t->classname, "trigger_hurt" )
+			&& ( t->damage == -1 || t->damage >= 100 ) ) {		// -1: the fade to black pits
 			return qtrue;
 		}
 	}
