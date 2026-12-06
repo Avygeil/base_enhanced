@@ -11316,6 +11316,9 @@ void ClientCommand( int clientNum ) {
 		else if (!Q_stricmp(cmd, "fuckoffhannah") && ent->client->account && ((!Q_stricmp(ent->client->account->name, "alpha") && !Q_stricmp(ent->client->sess.country, "France")) || (!Q_stricmp(ent->client->account->name, "duo") && !Q_stricmp(ent->client->sess.country, "United States"))))
 			Cmd_FuckOffHannah_f(ent);
 #ifdef NEWMOD_SUPPORT
+		else if ( !Q_stricmp( cmd, "multispec" ) ) {
+			return;	// not available now; clients send it from attack buttons, so no message
+		}
 		else if (Q_stricmp(cmd, "svauth") == 0 && ent->client->sess.auth > PENDING && ent->client->sess.auth < AUTHENTICATED) {
 			Cmd_Svauth_f(ent);
 			return;
