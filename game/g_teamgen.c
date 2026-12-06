@@ -11898,10 +11898,7 @@ static qboolean TeamGenerator_ConfirmMatches(permutationOfTeams_t *perm, ctfPosi
 	}
 }
 
-typedef struct {
-	node_t	node;
-	int		accountId;
-} mutedPlayer_t;
+// mutedPlayer_t is defined in g_local.h so g_migrate.c can preserve it across region switches.
 
 static qboolean MutedPlayerMatches(genericNode_t *node, void *userData) {
 	const mutedPlayer_t *existing = (const mutedPlayer_t *)node;

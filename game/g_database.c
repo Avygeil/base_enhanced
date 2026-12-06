@@ -93,21 +93,27 @@ void G_DBLoadDatabase( void *serverDbPtr, qboolean mapRestart )
 		Com_Error(ERR_DROP, "Failed to upgrade database, shutting down to avoid data corruption\n");
 	}
 
-	G_DBSetMetadata( "schema_version", DB_SCHEMA_VERSION_STR );
+	const qboolean migrateStandby = (trap_Cvar_VariableIntegerValue( "sv_migrateStandby" ) != 0);
 
-	// not part of the versioned schema, so an older mod can still load this db.
-	// upgrade routines must not create indexes with these names
-	trap_sqlite3_exec( dbPtr,
-		"CREATE INDEX IF NOT EXISTS playerpugteampos_session_id ON playerpugteampos(session_id);"
-		"CREATE INDEX IF NOT EXISTS sessions_account_id ON sessions(account_id);",
-		NULL, NULL, NULL );
+	if ( !migrateStandby || didUpgrade ) {
+		G_DBSetMetadata( "schema_version", DB_SCHEMA_VERSION_STR );
+	}
 
-	if (!g_notFirstMap.integer)
-		G_DBDeleteMetadataStartingWith("remindpos_account_");
+	if ( !migrateStandby ) {
+		// not part of the versioned schema, so an older mod can still load this db.
+		// upgrade routines must not create indexes with these names
+		trap_sqlite3_exec( dbPtr,
+			"CREATE INDEX IF NOT EXISTS playerpugteampos_session_id ON playerpugteampos(session_id);"
+			"CREATE INDEX IF NOT EXISTS sessions_account_id ON sessions(account_id);",
+			NULL, NULL, NULL );
+	}
 
-	// maintenance never runs on map_restart (with or without intermission), which has no loading screen to hide it
+	if ( !g_notFirstMap.integer && !migrateStandby )
+		G_DBDeleteMetadataStartingWith( "remindpos_account_" );
 
-	if ( !mapRestart ) {
+	// maintenance never runs on map_restart (with or without intermission), which has no loading screen to hide it,
+	// nor during live-migration standby pre-warm (which must not rewrite pages or stall handover).
+	if ( !mapRestart && !migrateStandby ) {
 		// optimize the db if needed
 
 		G_DBGetMetadata( "last_optimize", s, sizeof( s ) );
@@ -6662,7 +6668,8 @@ void G_DBInitializePugStatsCache(void) {
 	int start = trap_Milliseconds();
 	int lastTime = start;
 
-	const qboolean serverStartup = (!level.wasRestarted && !g_notFirstMap.integer);
+	const qboolean migrateStandby = (trap_Cvar_VariableIntegerValue("sv_migrateStandby") != 0);
+	const qboolean serverStartup = (!level.wasRestarted && !g_notFirstMap.integer && !migrateStandby);
 
 	// reload if either a pug was played (shouldReloadPlayerPugStats 2) -or- it's been a while since we recalculated and an account<->session link has changed (shouldReloadPlayerPugStats 1)
 	qboolean pendingReload = qfalse;

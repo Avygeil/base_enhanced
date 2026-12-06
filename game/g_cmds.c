@@ -4248,6 +4248,226 @@ int G_GetArenaNumber( const char *map );
 static int      g_votedCounts[MAX_ARENAS];
 void Cmd_Vote_f(gentity_t *ent, const char *forceVoteArg);
 
+typedef struct regionLabel_s {
+	const char *code;
+	const char *name;
+} regionLabel_t;
+
+static const regionLabel_t g_regionLabels[] = {
+	{ "ewr", "NYC" },
+	{ "iad", "Virginia" },
+	{ "ord", "Chicago" },
+	{ "dfw", "Dallas" },
+	{ "lax", "LA" },
+	{ "sjc", "San Jose" },
+	{ "yyz", "Toronto" },
+	{ "lhr", "London" },
+	{ "ams", "Amsterdam" },
+	{ "fra", "Frankfurt" },
+	{ "cdg", "Paris" },
+	{ "arn", "Stockholm" },
+	{ "gru", "Sao Paulo" },
+	{ "nrt", "Tokyo" },
+	{ "sin", "Singapore" },
+	{ "syd", "Sydney" },
+	{ "jnb", "Johannesburg" },
+};
+
+typedef struct regionAlias_s {
+	const char *alias;
+	const char *code;
+} regionAlias_t;
+
+static const regionAlias_t g_regionAliases[] = {
+	{ "nyc", "ewr" },
+	{ "ny", "ewr" },
+	{ "newyork", "ewr" },
+	{ "nj", "ewr" },
+	{ "east", "ewr" },
+	{ "useast", "ewr" },
+	{ "na", "ewr" },
+	{ "us", "ewr" },
+	{ "va", "iad" },
+	{ "virginia", "iad" },
+	{ "ashburn", "iad" },
+	{ "chi", "ord" },
+	{ "chicago", "ord" },
+	{ "central", "ord" },
+	{ "dal", "dfw" },
+	{ "dallas", "dfw" },
+	{ "tx", "dfw" },
+	{ "la", "lax" },
+	{ "losangeles", "lax" },
+	{ "west", "lax" },
+	{ "uswest", "lax" },
+	{ "sj", "sjc" },
+	{ "sanjose", "sjc" },
+	{ "tor", "yyz" },
+	{ "toronto", "yyz" },
+	{ "ca", "yyz" },
+	{ "lon", "lhr" },
+	{ "london", "lhr" },
+	{ "uk", "lhr" },
+	{ "eu", "lhr" },
+	{ "amsterdam", "ams" },
+	{ "nl", "ams" },
+	{ "frankfurt", "fra" },
+	{ "de", "fra" },
+	{ "ger", "fra" },
+	{ "germany", "fra" },
+	{ "par", "cdg" },
+	{ "paris", "cdg" },
+	{ "fr", "cdg" },
+	{ "sto", "arn" },
+	{ "stockholm", "arn" },
+	{ "se", "arn" },
+	{ "saopaulo", "gru" },
+	{ "br", "gru" },
+	{ "brazil", "gru" },
+	{ "tok", "nrt" },
+	{ "tokyo", "nrt" },
+	{ "jp", "nrt" },
+	{ "sg", "sin" },
+	{ "singapore", "sin" },
+	{ "syd", "syd" },
+	{ "sydney", "syd" },
+	{ "au", "syd" },
+	{ "jnb", "jnb" },
+	{ "johannesburg", "jnb" },
+	{ "za", "jnb" },
+};
+
+const char *G_RegionFriendlyName( const char *code ) {
+	size_t i;
+	for ( i = 0; i < ARRAY_LEN( g_regionLabels ); i++ ) {
+		if ( !Q_stricmp( code, g_regionLabels[i].code ) ) {
+			return g_regionLabels[i].name;
+		}
+	}
+	return code;
+}
+
+static qboolean G_IsSafeRegionToken( const char *s ) {
+	const char *p;
+	int len = 0;
+	if ( !s || !s[0] ) {
+		return qfalse;
+	}
+	for ( p = s; *p; p++ ) {
+		char c = *p;
+		if ( !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_') ) {
+			return qfalse;
+		}
+		len++;
+		if ( len > 16 ) {
+			return qfalse;
+		}
+	}
+	return qtrue;
+}
+
+int G_ParseAvailableRegions( const char *cvarStr, char codes[][20], int maxCodes ) {
+	int count = 0;
+	const char *p = cvarStr;
+	while ( p && *p && count < maxCodes ) {
+		char tok[20];
+		int len = 0;
+		while ( *p == ' ' || *p == ',' || *p == '\t' ) {
+			p++;
+		}
+		if ( !*p ) {
+			break;
+		}
+		while ( *p && *p != ' ' && *p != ',' && *p != '\t' ) {
+			if ( len < (int)sizeof( tok ) - 1 ) {
+				tok[len++] = (char)tolower( (unsigned char)*p );
+			}
+			p++;
+		}
+		tok[len] = '\0';
+		if ( G_IsSafeRegionToken( tok ) ) {
+			Q_strncpyz( codes[count], tok, sizeof( codes[count] ) );
+			count++;
+		}
+	}
+	return count;
+}
+
+static qboolean G_ResolveAvailableRegion( const char *input, char codes[][20], int numCodes, char *outCode, int outSize ) {
+	int i;
+	size_t a;
+	if ( !input || !input[0] ) {
+		return qfalse;
+	}
+	/* 1. Direct match against configured Fly region codes */
+	for ( i = 0; i < numCodes; i++ ) {
+		if ( !Q_stricmp( input, codes[i] ) ) {
+			Q_strncpyz( outCode, codes[i], outSize );
+			return qtrue;
+		}
+	}
+	/* 2. Friendly city / nickname alias -> must still exist in configured Fly regions */
+	{
+		char compact[32];
+		int clen = 0;
+		const char *p;
+		for ( p = input; *p && clen < (int)sizeof( compact ) - 1; p++ ) {
+			if ( *p != ' ' && *p != '-' && *p != '_' ) {
+				compact[clen++] = (char)tolower( (unsigned char)*p );
+			}
+		}
+		compact[clen] = '\0';
+		for ( a = 0; a < ARRAY_LEN( g_regionAliases ); a++ ) {
+			if ( !Q_stricmp( compact, g_regionAliases[a].alias ) ) {
+				for ( i = 0; i < numCodes; i++ ) {
+					if ( !Q_stricmp( g_regionAliases[a].code, codes[i] ) ) {
+						Q_strncpyz( outCode, codes[i], outSize );
+						return qtrue;
+					}
+				}
+			}
+		}
+	}
+	return qfalse;
+}
+
+static void G_FormatAvailableRegions( char codes[][20], int numCodes, char *out, int outSize ) {
+	int i;
+	out[0] = '\0';
+	for ( i = 0; i < numCodes; i++ ) {
+		const char *friendly = G_RegionFriendlyName( codes[i] );
+		char item[64];
+		if ( Q_stricmp( friendly, codes[i] ) ) {
+			Com_sprintf( item, sizeof( item ), "%s%s (%s)", i > 0 ? ", " : "", friendly, codes[i] );
+		} else {
+			Com_sprintf( item, sizeof( item ), "%s%s", i > 0 ? ", " : "", codes[i] );
+		}
+		Q_strcat( out, outSize, item );
+	}
+}
+
+static void Cmd_Regions_f( gentity_t *ent ) {
+	char curRegion[32];
+	char regionsRaw[256];
+	char codes[32][20];
+	char formatted[512];
+	int numCodes;
+
+	trap_Cvar_VariableStringBuffer( "sv_migrateRegion", curRegion, sizeof( curRegion ) );
+	trap_Cvar_VariableStringBuffer( "sv_migrateRegions", regionsRaw, sizeof( regionsRaw ) );
+	numCodes = G_ParseAvailableRegions( regionsRaw, codes, 32 );
+	if ( numCodes <= 0 ) {
+		trap_SendServerCommand( ent - g_entities, "print \"Server region migration is not configured.\n\"" );
+		return;
+	}
+	G_FormatAvailableRegions( codes, numCodes, formatted, sizeof( formatted ) );
+	trap_SendServerCommand( ent - g_entities,
+		va( "print \"^2Current region:^7 %s (%s)\n^2Available regions:^7 %s\n^7Use ^3/callvote region <code|city>^7 to vote to migrate.\n\"",
+			curRegion[0] ? G_RegionFriendlyName( curRegion ) : "unknown",
+			curRegion[0] ? curRegion : "unset",
+			formatted ) );
+}
+
 void Cmd_CallVote_f( gentity_t *ent, int pause ) {
 	int		i;
 	static char	arg1[MAX_STRING_TOKENS];
@@ -4415,12 +4635,14 @@ void Cmd_CallVote_f( gentity_t *ent, int pause ) {
 	} else if ( !Q_stricmp( arg1, "siege" ) ) {
 	} else if ( !Q_stricmp( arg1, "ctf" ) ) {
 	} else if ( !Q_stricmp( arg1, "instagib" ) ) {
+	} else if ( !Q_stricmp( arg1, "region" ) || !Q_stricmp( arg1, "migrate" ) ) {
+		racersAllowVote = qtrue;
 	} else {
 		trap_SendServerCommand( ent-g_entities, "print \"Invalid vote string.\n\"" );
 		trap_SendServerCommand( ent-g_entities, "print \"Vote commands are: map_restart, nextmap, map <mapname>, g_gametype <n>, "
 			"kick <player>, clientkick <clientnum>, g_doWarmup, timelimit <time>, fraglimit <frags>, "
 			"resetflags, q <question>, pause, unpause, endmatch, randomcapts, randomteams <numRedPlayers> <numBluePlayers>, "
-			"lockteams <numPlayers>, capturedifflimit <capLimit>, enableboon, disableboon, instagib, map_random, mapvote.\n\"" );
+			"lockteams <numPlayers>, capturedifflimit <capLimit>, enableboon, disableboon, instagib, map_random, mapvote, region <code|city>.\n\"" );
 		return;
 	}
 
@@ -5065,6 +5287,81 @@ void Cmd_CallVote_f( gentity_t *ent, int pause ) {
 			Com_sprintf(level.voteString, sizeof(level.voteString), "g_instagib 1");
 			Com_sprintf(level.voteDisplayString, sizeof(level.voteDisplayString), "Enable Instagib%s",
 				level.instagibMap ? va("\n(Does not affect %s^7)", Cvar_VariableString("mapname")) : "");
+		}
+	}
+	else if (!Q_stricmp(arg1, "region") || !Q_stricmp(arg1, "migrate"))
+	{
+		char curRegion[32];
+		char regionsRaw[256];
+		char codes[32][20];
+		char formatted[512];
+		char targetCode[20];
+		int numCodes;
+
+		if (!g_allow_vote_region.integer) {
+			trap_SendServerCommand(ent - g_entities, "print \"Vote region is disabled.\n\"");
+			return;
+		}
+
+		trap_Cvar_VariableStringBuffer("sv_migrateRegion", curRegion, sizeof(curRegion));
+		trap_Cvar_VariableStringBuffer("sv_migrateRegions", regionsRaw, sizeof(regionsRaw));
+		numCodes = G_ParseAvailableRegions(regionsRaw, codes, 32);
+		if (numCodes < 2) {
+			trap_SendServerCommand(ent - g_entities, "print \"Server region migration is not configured.\n\"");
+			return;
+		}
+
+		G_FormatAvailableRegions(codes, numCodes, formatted, sizeof(formatted));
+
+		if (!arg2[0]) {
+			trap_SendServerCommand(ent - g_entities,
+				va("print \"^2Current region:^7 %s (%s)\n^2Available regions:^7 %s\n^7Usage: ^3/callvote region <code|city>\n\"",
+					curRegion[0] ? G_RegionFriendlyName(curRegion) : "unknown",
+					curRegion[0] ? curRegion : "unset",
+					formatted));
+			return;
+		}
+
+		if (argc >= 4) {
+			char arg3[64];
+			trap_Argv(3, arg3, sizeof(arg3));
+			if (arg3[0]) {
+				Q_strcat(arg2, sizeof(arg2), " ");
+				Q_strcat(arg2, sizeof(arg2), arg3);
+			}
+		}
+
+		if (g_vote_region_cooldown.integer > 0 && g_lastRegionMigrateTime > 0) {
+			int elapsed = level.time - g_lastRegionMigrateTime;
+			int cooldownMs = g_vote_region_cooldown.integer * 1000;
+			if (elapsed >= 0 && elapsed < cooldownMs) {
+				int remaining = (cooldownMs - elapsed + 999) / 1000;
+				trap_SendServerCommand(ent - g_entities,
+					va("print \"Cannot vote to change region for another %i seconds.\n\"", remaining));
+				return;
+			}
+		}
+
+		if (!G_ResolveAvailableRegion(arg2, codes, numCodes, targetCode, sizeof(targetCode))) {
+			trap_SendServerCommand(ent - g_entities,
+				va("print \"Unknown or unavailable region '%s'. Available regions: %s.\n\"", arg2, formatted));
+			return;
+		}
+
+		if (curRegion[0] && !Q_stricmp(targetCode, curRegion)) {
+			trap_SendServerCommand(ent - g_entities,
+				va("print \"Server is already in %s (%s). Available regions: %s.\n\"",
+					G_RegionFriendlyName(targetCode), targetCode, formatted));
+			return;
+		}
+
+		Com_sprintf(level.voteString, sizeof(level.voteString), "migrate %s", targetCode);
+		if (Q_stricmp(G_RegionFriendlyName(targetCode), targetCode)) {
+			Com_sprintf(level.voteDisplayString, sizeof(level.voteDisplayString),
+				"Migrate server to %s (%s)", G_RegionFriendlyName(targetCode), targetCode);
+		} else {
+			Com_sprintf(level.voteDisplayString, sizeof(level.voteDisplayString),
+				"Migrate server to %s", targetCode);
 		}
 	}
 	else if (!Q_stricmp(arg1, "g_doWarmup"))
@@ -11414,6 +11711,8 @@ void ClientCommand( int clientNum ) {
 		Cmd_Ban_f(ent);
 	else if (Q_stricmp(cmd, "callvote") == 0)
 		Cmd_CallVote_f(ent, PAUSE_NONE);
+	else if (!Q_stricmp(cmd, "regions"))
+		Cmd_Regions_f(ent);
 	else if (!Q_stricmp(cmd, "pause"))
 		Cmd_CallVote_f(ent, PAUSE_PAUSED); // allow "pause" command as alias for "callvote pause"
 	else if (!Q_stricmp(cmd, "unpause"))

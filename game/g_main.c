@@ -171,7 +171,8 @@ vmCvar_t	g_debugMove;
 vmCvar_t	g_accounts;
 vmCvar_t	g_accountsFile; 
 vmCvar_t	g_whitelist;
-vmCvar_t	g_dlURL;   
+vmCvar_t	g_dlURL;
+vmCvar_t	sv_dlURL;
 vmCvar_t	g_logrcon;   
 vmCvar_t	g_flags_overboarding;
 vmCvar_t	g_selfkill_penalty;
@@ -511,6 +512,9 @@ vmCvar_t	g_allow_vote_mapvote;
 vmCvar_t    g_allow_vote_warmup;
 vmCvar_t	g_allow_vote_boon;
 vmCvar_t	g_allow_vote_instagib;
+vmCvar_t	g_allow_vote_region;
+vmCvar_t	g_vote_region_cooldown;
+int			g_lastRegionMigrateTime = 0;
 vmCvar_t	g_default_capturedifflimit;
 vmCvar_t	g_enable_maprandom_wildcard;
 vmCvar_t	g_redirectDoWarmupVote;
@@ -763,7 +767,7 @@ static cvarTable_t		gameCvarTable[] = {
 	{ &g_MaxHolocronCarry, "g_MaxHolocronCarry", "3", CVAR_LATCH, 0, qfalse  },
 
     { &g_maxclients, "sv_maxclients", "8", CVAR_SERVERINFO | CVAR_LATCH | CVAR_ARCHIVE, 0, qfalse },
-	{ &g_maxGameClients, "g_maxGameClients", "0", CVAR_SERVERINFO | CVAR_LATCH | CVAR_ARCHIVE, 0, qfalse  },
+	{ &g_maxGameClients, "g_maxGameClients", "0", CVAR_LATCH | CVAR_ARCHIVE, 0, qfalse  },
 
 	{ &g_trueJedi, "g_jediVmerc", "0", /*CVAR_SERVERINFO |*/ CVAR_LATCH | CVAR_ARCHIVE, 0, qtrue },
 
@@ -849,7 +853,7 @@ static cvarTable_t		gameCvarTable[] = {
 
     { &g_svfps, "sv_fps", "20", CVAR_SERVERINFO, 0, qtrue },
 
-    { &g_forceRegenTime, "g_forceRegenTime", "200", CVAR_SERVERINFO | CVAR_ARCHIVE, 0, qtrue },
+    { &g_forceRegenTime, "g_forceRegenTime", "200", CVAR_ARCHIVE, 0, qtrue },
 
     { &g_spawnInvulnerability, "g_spawnInvulnerability", "3000", CVAR_ARCHIVE, 0, qtrue },
 
@@ -1194,6 +1198,8 @@ static cvarTable_t		gameCvarTable[] = {
     { &g_allow_vote_warmup, "g_allow_vote_warmup", "1", CVAR_ARCHIVE, 0, qtrue },
 	{ &g_allow_vote_boon, "g_allow_vote_boon", "1", CVAR_ARCHIVE, 0, qtrue },
 	{ &g_allow_vote_instagib, "g_allow_vote_instagib", "1", CVAR_ARCHIVE, 0, qtrue },
+	{ &g_allow_vote_region, "g_allow_vote_region", "1", CVAR_ARCHIVE, 0, qtrue },
+	{ &g_vote_region_cooldown, "g_vote_region_cooldown", "30", CVAR_ARCHIVE, 0, qtrue },
 
 	{ &g_allowReady, "g_allowReady", "1", CVAR_ARCHIVE, 0, qtrue },
 
@@ -1216,6 +1222,7 @@ static cvarTable_t		gameCvarTable[] = {
 
 
 	{ &g_dlURL,	"g_dlURL"	, ""	, CVAR_SYSTEMINFO, 0, qtrue },
+	{ &sv_dlURL,	"sv_dlURL"	, ""	, CVAR_SYSTEMINFO, 0, qtrue },
 
 	{ &g_enableBoon,	"g_enableBoon"	, "1"	, CVAR_ARCHIVE, 0, qtrue },
 	{ &g_enableMemePickups,	"g_enableMemePickups", "0"	, CVAR_LATCH, 0, qtrue },
@@ -1350,7 +1357,7 @@ static cvarTable_t		gameCvarTable[] = {
 	{ &g_lastSelectedPermutationTime, "g_lastSelectedPermutationTime", "", CVAR_ROM | CVAR_TEMP, 0, qfalse },
 	{ &g_lastSelectedPositionlessPermutation, "g_lastSelectedPositionlessPermutation", "", CVAR_ROM | CVAR_TEMP, 0, qfalse },
 
-	{ &g_allowMoveDisable, "g_allowMoveDisable", "-1", CVAR_ARCHIVE | CVAR_SERVERINFO, 0, qtrue },
+	{ &g_allowMoveDisable, "g_allowMoveDisable", "-1", CVAR_ARCHIVE, 0, qtrue },
 
 	{ &g_rockPaperScissors, "g_rockPaperScissors", "0", CVAR_ARCHIVE, 0, qtrue },
 
@@ -1475,7 +1482,7 @@ static cvarTable_t		gameCvarTable[] = {
 	{ &g_mapVoteThreshold,	"g_mapVoteThreshold", "10"	, CVAR_ARCHIVE, 0, qtrue },
     
     { &sv_privateclients, "sv_privateclients", "0", CVAR_ARCHIVE | CVAR_SERVERINFO },
-	{ &sv_passwordlessSpectators, "sv_passwordlessSpectators", "0", CVAR_ARCHIVE | CVAR_SERVERINFO },
+	{ &sv_passwordlessSpectators, "sv_passwordlessSpectators", "0", CVAR_ARCHIVE },
     { &g_defaultBanHoursDuration, "g_defaultBanHoursDuration", "24", CVAR_ARCHIVE | CVAR_INTERNAL },  
 
 	{ &g_floatingItems, "g_floatingItems", "0", CVAR_ARCHIVE, 0, qtrue },
@@ -5492,6 +5499,10 @@ void CheckVote( void ) {
             }
         }
 
+        if (!Q_stricmpn(level.voteString, "migrate ", 8)) {
+            g_lastRegionMigrateTime = level.time;
+        }
+
 		trap_SendConsoleCommand( EXEC_APPEND, va("%s\n", level.voteString ) );
 
 		if (level.votingGametype)
@@ -7215,6 +7226,9 @@ void G_RunFrame( int levelTime ) {
 	void		*timer_Queues;
 #endif
 	static int lastMsgTime = 0;
+
+	g_inMigrateImport = qfalse;
+	BE_MigrateFrame();
 
 	switch (g_gripRework.integer) {
 	case 1:

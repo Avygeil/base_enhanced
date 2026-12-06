@@ -517,6 +517,26 @@ void G_RunMover( gentity_t *ent ) {
 		return;
 	}
 
+	if ( level.pause.state == PAUSE_NONE && BE_ShouldFreezeMover( ent ) ) {
+		int frameDt = level.time - level.previousTime;
+		gentity_t *part;
+		for ( part = ent; part; part = part->teamchain ) {
+			if ( part->s.pos.trType != TR_STATIONARY ) {
+				part->s.pos.trTime += frameDt;
+			}
+			if ( part->s.apos.trType != TR_STATIONARY ) {
+				part->s.apos.trTime += frameDt;
+			}
+			if ( part->tickMoverAnchor ) {
+				part->tickMoverAnchor += frameDt;
+			}
+			if ( part->nextthink > 0 ) {
+				part->nextthink += frameDt;
+			}
+		}
+		return;
+	}
+
 	// if stationary at one of the positions, don't move anything
 	if ( ent->s.pos.trType != TR_STATIONARY || ent->s.apos.trType != TR_STATIONARY ) {
         //OSP: pause
