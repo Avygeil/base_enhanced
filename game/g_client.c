@@ -3218,11 +3218,11 @@ void G_BroadcastServerFeatureList( int clientNum ) {
 		"toggleBots \"Toggles seeing aim practice bots\" "
 		"hideRacers \"Hides racers\" "
 		"showRacers \"Shows racers\" "
-		"toggleRacers \"Toggles seeing racers\" "
-		"regions \"Lists available server regions\"";
+		"toggleRacers \"Toggles seeing racers\"";
 
 	if (clientNum != -1) // we call this function with -1 clientNum to just do the global stuff
-		trap_SendServerCommand(clientNum, commandListCmd);
+		trap_SendServerCommand(clientNum, g_allow_vote_region.integer ?
+			va("%s regions \"Lists available server regions\"", commandListCmd) : commandListCmd);
 
 	static qboolean didGlobal = qfalse;
 	if (didGlobal)

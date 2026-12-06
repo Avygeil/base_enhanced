@@ -4639,10 +4639,11 @@ void Cmd_CallVote_f( gentity_t *ent, int pause ) {
 		racersAllowVote = qtrue;
 	} else {
 		trap_SendServerCommand( ent-g_entities, "print \"Invalid vote string.\n\"" );
-		trap_SendServerCommand( ent-g_entities, "print \"Vote commands are: map_restart, nextmap, map <mapname>, g_gametype <n>, "
+		trap_SendServerCommand( ent-g_entities, va("print \"Vote commands are: map_restart, nextmap, map <mapname>, g_gametype <n>, "
 			"kick <player>, clientkick <clientnum>, g_doWarmup, timelimit <time>, fraglimit <frags>, "
 			"resetflags, q <question>, pause, unpause, endmatch, randomcapts, randomteams <numRedPlayers> <numBluePlayers>, "
-			"lockteams <numPlayers>, capturedifflimit <capLimit>, enableboon, disableboon, instagib, map_random, mapvote, region <code|city>.\n\"" );
+			"lockteams <numPlayers>, capturedifflimit <capLimit>, enableboon, disableboon, instagib, map_random, mapvote%s.\n\"",
+			g_allow_vote_region.integer ? ", region <code|city>" : "") );
 		return;
 	}
 
@@ -11711,7 +11712,7 @@ void ClientCommand( int clientNum ) {
 		Cmd_Ban_f(ent);
 	else if (Q_stricmp(cmd, "callvote") == 0)
 		Cmd_CallVote_f(ent, PAUSE_NONE);
-	else if (!Q_stricmp(cmd, "regions"))
+	else if (!Q_stricmp(cmd, "regions") && g_allow_vote_region.integer)
 		Cmd_Regions_f(ent);
 	else if (!Q_stricmp(cmd, "pause"))
 		Cmd_CallVote_f(ent, PAUSE_PAUSED); // allow "pause" command as alias for "callvote pause"

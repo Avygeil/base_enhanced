@@ -870,7 +870,7 @@ static cvarTable_t		gameCvarTable[] = {
     { &g_timelimit, "timelimit", "0", CVAR_SERVERINFO | CVAR_ARCHIVE | CVAR_NORESTART, 0, qtrue },
 	{ &g_nonLiveMatchesCanEnd, "g_nonLiveMatchesCanEnd", "1", CVAR_ARCHIVE, 0, qtrue },
     { &g_capturelimit, "capturelimit", "0", CVAR_SERVERINFO | CVAR_ARCHIVE | CVAR_NORESTART, 0, qtrue },
-    { &g_capturedifflimit, "capturedifflimit", "10", CVAR_SERVERINFO | CVAR_ARCHIVE | CVAR_NORESTART, 0, qtrue },
+    { &g_capturedifflimit, "capturedifflimit", "10", CVAR_ARCHIVE | CVAR_NORESTART, 0, qtrue },
     { &g_preventCapBm, "g_preventCapBm", "1", CVAR_ARCHIVE, 0, qfalse },
 
     { &g_synchronousClients, "g_synchronousClients", "0", CVAR_SYSTEMINFO, 0, qfalse },
@@ -1198,7 +1198,7 @@ static cvarTable_t		gameCvarTable[] = {
     { &g_allow_vote_warmup, "g_allow_vote_warmup", "1", CVAR_ARCHIVE, 0, qtrue },
 	{ &g_allow_vote_boon, "g_allow_vote_boon", "1", CVAR_ARCHIVE, 0, qtrue },
 	{ &g_allow_vote_instagib, "g_allow_vote_instagib", "1", CVAR_ARCHIVE, 0, qtrue },
-	{ &g_allow_vote_region, "g_allow_vote_region", "1", CVAR_ARCHIVE, 0, qtrue },
+	{ &g_allow_vote_region, "g_allow_vote_region", "0", CVAR_ARCHIVE, 0, qtrue },
 	{ &g_vote_region_cooldown, "g_vote_region_cooldown", "30", CVAR_ARCHIVE, 0, qtrue },
 
 	{ &g_allowReady, "g_allowReady", "1", CVAR_ARCHIVE, 0, qtrue },
@@ -1357,7 +1357,7 @@ static cvarTable_t		gameCvarTable[] = {
 	{ &g_lastSelectedPermutationTime, "g_lastSelectedPermutationTime", "", CVAR_ROM | CVAR_TEMP, 0, qfalse },
 	{ &g_lastSelectedPositionlessPermutation, "g_lastSelectedPositionlessPermutation", "", CVAR_ROM | CVAR_TEMP, 0, qfalse },
 
-	{ &g_allowMoveDisable, "g_allowMoveDisable", "-1", CVAR_ARCHIVE, 0, qtrue },
+	{ &g_allowMoveDisable, "g_allowMoveDisable", "-1", CVAR_ARCHIVE | CVAR_SERVERINFO, 0, qtrue },
 
 	{ &g_rockPaperScissors, "g_rockPaperScissors", "0", CVAR_ARCHIVE, 0, qtrue },
 
@@ -1482,7 +1482,7 @@ static cvarTable_t		gameCvarTable[] = {
 	{ &g_mapVoteThreshold,	"g_mapVoteThreshold", "10"	, CVAR_ARCHIVE, 0, qtrue },
     
     { &sv_privateclients, "sv_privateclients", "0", CVAR_ARCHIVE | CVAR_SERVERINFO },
-	{ &sv_passwordlessSpectators, "sv_passwordlessSpectators", "0", CVAR_ARCHIVE },
+	{ &sv_passwordlessSpectators, "sv_passwordlessSpectators", "0", CVAR_ARCHIVE | CVAR_SERVERINFO },
     { &g_defaultBanHoursDuration, "g_defaultBanHoursDuration", "24", CVAR_ARCHIVE | CVAR_INTERNAL },  
 
 	{ &g_floatingItems, "g_floatingItems", "0", CVAR_ARCHIVE, 0, qtrue },
@@ -2155,6 +2155,20 @@ extern void G_LoadHelpFile( const char *filename );
 extern const char *G_GetArenaInfoByMap( char *map );
 extern qboolean doneSpawningBaseItems;
 
+// keeps serverinfo cvars the current gametype has no use for out of the serverinfo string,
+// which is short on room. their flags stay; an engine without sv_serverinfoHide ignores this
+static void G_SetServerinfoHide( void ) {
+	char hide[MAX_STRING_CHARS] = { 0 };
+
+	if ( g_gametype.integer != GT_SIEGE )
+		Q_strcat( hide, sizeof( hide ), "g_siegeRespawn g_siegeTeamSwitch g_siegeTeam1 g_siegeTeam2 " );
+
+	if ( g_gametype.integer != GT_DUEL && g_gametype.integer != GT_POWERDUEL )
+		Q_strcat( hide, sizeof( hide ), "g_showDuelHealths " );
+
+	trap_Cvar_Set( "sv_serverinfoHide", hide );
+}
+
 void G_InitGame( int levelTime, int randomSeed, int restart, void *serverDbPtr ) {
 	int					i;
 	vmCvar_t	mapname;
@@ -2195,6 +2209,8 @@ void G_InitGame( int levelTime, int randomSeed, int restart, void *serverDbPtr )
 #endif
 
 	G_RegisterCvars();
+
+	G_SetServerinfoHide();
 
 	G_ProcessGetstatusIPBans();
 
