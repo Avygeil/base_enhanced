@@ -1002,6 +1002,8 @@ typedef struct {
 	int			heldWallTimes[MAX_HELD_CMDS], heldLagBases[MAX_HELD_CMDS]; // the flag timers' clock at arrival (G_ResetAccurateTimerOnTrigger)
 	int			heldSeqs[MAX_HELD_CMDS];	// level-wide arrival order (level.heldSeq)
 	int			numHeldCmds, nextHeldCmd;
+	int			scoreOrder[MAX_CLIENTS];	// the clients in the last score list sent, in its order
+	int			scoreOrderCount;
 } clientPersistant_t;
 
 typedef struct renderInfo_s
@@ -3169,7 +3171,7 @@ void G_ObitResendFrame( void );
 void G_ObitResendClientReset( int clientNum );
 void AddScore( gentity_t *ent, vec3_t origin, int score );
 void CalculateRanks( void );
-int G_FollowOrder( int *out );
+int G_FollowOrder( gentity_t *viewer, int *out );
 qboolean SpotWouldTelefrag( gentity_t *spot );
 void NormalizeName(const char *in, char *out, int outSize, int colorlessSize);
 #ifdef NEWMOD_SUPPORT
