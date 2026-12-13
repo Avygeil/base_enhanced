@@ -1873,6 +1873,12 @@ int getGlobalTime()
 	return (int)time(0);
 }
 
+// a meme grip is pulling this client through brushes (refreshed every frame of the pull)
+static qboolean G_MemeGripNoclip(const gentity_t *ent) {
+	const int t = ent->client ? ent->client->memeGripNoclipTime : 0;
+	return t && level.time - t <= 100 ? qtrue : qfalse;
+}
+
 qboolean IsMoving(const gclient_t *client) {
 	if (!client) {
 		assert(qfalse);
@@ -4216,6 +4222,12 @@ void ClientThink_real( gentity_t *ent ) {
 		client->ps.fallingToDeath = 0;
 	}
 
+	// a following spectator's grip state is overwritten by the followed player's, so its release can't reset the victim
+	if ( client->memeGripTime && level.time - client->memeGripTime > 100 ) {
+		client->memeGripTime = 0;
+		client->ps.forceGripChangeMovetype = PM_NORMAL;
+	}
+
     //OSP: pause
     if ( (frozen && !jawaFrozen) || (level.pause.state != PAUSE_NONE && !client->sess.inRacemode && !ent->isAimPracticePack)) {
         ucmd->buttons = 0;
@@ -4885,7 +4897,7 @@ void ClientThink_real( gentity_t *ent ) {
 			G_MuteSound(ent->s.number, CHAN_VOICE); //stop screaming, because you are dead!
 		}
 	}
-	else if (ent->client && level.pause.state == PAUSE_NONE && ((ent->client->account && ent->client->account->flags & ACCOUNTFLAG_BOOST_SELFKILLBOOST && g_boost.integer) || (ent->r.svFlags & SVF_BOT)) && g_gametype.integer >= GT_TEAM && !IsRacerOrSpectator(ent) && ent->health > 0) {
+	else if (ent->client && !G_MemeGripNoclip(ent) && level.pause.state == PAUSE_NONE && ((ent->client->account && ent->client->account->flags & ACCOUNTFLAG_BOOST_SELFKILLBOOST && g_boost.integer) || (ent->r.svFlags & SVF_BOT)) && g_gametype.integer >= GT_TEAM && !IsRacerOrSpectator(ent) && ent->health > 0) {
 		// boost: force sk when falling into pit and it's appropriate to sk
 		qboolean myFlagIsAtHome = !!(ent->client->sess.sessionTeam == TEAM_RED ? (teamgame.redStatus == FLAG_ATBASE) : (teamgame.blueStatus == FLAG_ATBASE));
 
@@ -5174,6 +5186,9 @@ void ClientThink_real( gentity_t *ent ) {
 	}
 	if ( G_EatHeldBy( ent ) ) {
 		pm.tracemask &= ~CONTENTS_BODY;
+	}
+	if ( G_MemeGripNoclip( ent ) ) {
+		pm.tracemask &= ~( CONTENTS_SOLID | CONTENTS_PLAYERCLIP | CONTENTS_TERRAIN | CONTENTS_MONSTERCLIP );
 	}
 	pm.trace = trap_Trace;
 	pm.pointcontents = trap_PointContents;
@@ -5843,7 +5858,7 @@ void ClientThink_real( gentity_t *ent ) {
 	// link entity now, after any personal teleporters have been used
 	trap_LinkEntity (ent);
 
-	if ( !ent->client->noclip ) {
+	if ( !ent->client->noclip && !G_MemeGripNoclip( ent ) ) {
 		G_TouchTriggers( ent );
 	}
 

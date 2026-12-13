@@ -5883,14 +5883,43 @@ void DoGripAction(gentity_t *self, forcePowers_t forcePower)
 		gripEnt->client->ps.forceGripChangeMovetype = PM_FLOAT;
 
 		const playerState_t *followPs = meme ? GripAimPs(self) : &self->client->ps;
-		if (followPs != &self->client->ps)
-		{ // meme gripper following someone: every frame, keep the victim in front of the followed player
-			vec3_t chase;
+		vec3_t holdSpot;
+		if (meme)
+		{ // the victim passes through brushes until near the hold spot (and while still inside one)
+			trace_t solidTr;
+			gripEnt->client->memeGripTime = level.time;
 			AngleVectors(followPs->viewangles, fwd, NULL, NULL);
-			VectorMA(followPs->origin, 128, fwd, fwd_o);
-			fwd_o[2] += 16;
-			VectorSubtract(fwd_o, gripEnt->client->ps.origin, nvel);
-			// move with the followed player and close the remaining gap in about 1/12 s
+			VectorMA(followPs->origin, 128, fwd, holdSpot);
+			holdSpot[2] += 16;
+			// hold them short of any wall between the player and the spot, never inside it
+			trap_Trace(&solidTr, followPs->origin, gripEnt->r.mins, gripEnt->r.maxs, holdSpot, followPs->clientNum,
+				CONTENTS_SOLID | CONTENTS_PLAYERCLIP | CONTENTS_TERRAIN);
+			if (!solidTr.startsolid && !solidTr.allsolid) {
+				VectorCopy(solidTr.endpos, holdSpot);
+			}
+			else { // the box doesn't fit at the player (e.g. crouched under a low ceiling): stop short of the wall instead
+				trap_Trace(&solidTr, followPs->origin, NULL, NULL, holdSpot, followPs->clientNum,
+					CONTENTS_SOLID | CONTENTS_PLAYERCLIP | CONTENTS_TERRAIN);
+				if (solidTr.fraction < 1.0f) {
+					vec3_t dir;
+					VectorSubtract(holdSpot, followPs->origin, dir);
+					VectorNormalize(dir);
+					VectorMA(solidTr.endpos, -16, dir, holdSpot);
+				}
+			}
+			qboolean noclip = Distance(holdSpot, gripEnt->client->ps.origin) > 64 ? qtrue : qfalse;
+			if (!noclip) {
+				trap_Trace(&solidTr, gripEnt->client->ps.origin, gripEnt->r.mins, gripEnt->r.maxs, gripEnt->client->ps.origin,
+					gripEnt->s.number, CONTENTS_SOLID | CONTENTS_PLAYERCLIP | CONTENTS_TERRAIN);
+				noclip = solidTr.startsolid || solidTr.allsolid ? qtrue : qfalse;
+			}
+			if (noclip)
+				gripEnt->client->memeGripNoclipTime = level.time;
+
+			// every frame, keep the victim in front of the gripper (or the player a spectating gripper follows)
+			vec3_t chase;
+			VectorSubtract(holdSpot, gripEnt->client->ps.origin, nvel);
+			// move with that player and close the remaining gap in about 1/12 s
 			VectorMA(followPs->velocity, 12.0f, nvel, chase);
 			const float chaseLen = VectorLength(chase);
 			if (chaseLen > 6000)
