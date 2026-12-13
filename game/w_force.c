@@ -5882,11 +5882,26 @@ void DoGripAction(gentity_t *self, forcePowers_t forcePower)
 
 		gripEnt->client->ps.forceGripChangeMovetype = PM_FLOAT;
 
-		if (GripMoveDue(gripEnt))
+		const playerState_t *followPs = meme ? GripAimPs(self) : &self->client->ps;
+		if (followPs != &self->client->ps)
+		{ // meme gripper following someone: every frame, keep the victim in front of the followed player
+			vec3_t chase;
+			AngleVectors(followPs->viewangles, fwd, NULL, NULL);
+			VectorMA(followPs->origin, 128, fwd, fwd_o);
+			fwd_o[2] += 16;
+			VectorSubtract(fwd_o, gripEnt->client->ps.origin, nvel);
+			// move with the followed player and close the remaining gap in about 1/12 s
+			VectorMA(followPs->velocity, 12.0f, nvel, chase);
+			const float chaseLen = VectorLength(chase);
+			if (chaseLen > 6000)
+				VectorScale(chase, 6000 / chaseLen, chase);
+			VectorCopy(chase, gripEnt->client->ps.velocity);
+		}
+		else if (GripMoveDue(gripEnt))
 		{
 			float nvLen = 0;
 
-			const playerState_t *aimPs = meme ? GripAimPs(self) : &self->client->ps;
+			const playerState_t *aimPs = followPs;
 
 			VectorCopy(gripEnt->client->ps.origin, start_o);
 			AngleVectors(aimPs->viewangles, fwd, NULL, NULL);
