@@ -1873,10 +1873,31 @@ int getGlobalTime()
 	return (int)time(0);
 }
 
-// a meme grip is pulling this client through brushes (refreshed every frame of the pull)
+// a meme grip is pulling this client through brushes and players (refreshed every frame of the pull)
 static qboolean G_MemeGripNoclip(const gentity_t *ent) {
 	const int t = ent->client ? ent->client->memeGripNoclipTime : 0;
 	return t && level.time - t <= 100 ? qtrue : qfalse;
+}
+
+// players a meme grip left inside each other pass through until they are apart
+static qboolean G_MemeGripOverlap(const gentity_t *ent) {
+	for (int i = 0; i < level.maxclients; i++) {
+		const gentity_t *other = &g_entities[i];
+		if (other == ent || !other->inuse || !other->client || other->health <= 0 || IsRacerOrSpectator((gentity_t *)other))
+			continue;
+		if (!ent->client->memeGripNoclipTime && !other->client->memeGripNoclipTime)
+			continue;
+
+		int axis;
+		for (axis = 0; axis < 3; axis++) {
+			if (ent->client->ps.origin[axis] + ent->r.mins[axis] >= other->client->ps.origin[axis] + other->r.maxs[axis] ||
+				ent->client->ps.origin[axis] + ent->r.maxs[axis] <= other->client->ps.origin[axis] + other->r.mins[axis])
+				break;
+		}
+		if (axis == 3)
+			return qtrue;
+	}
+	return qfalse;
 }
 
 qboolean IsMoving(const gclient_t *client) {
@@ -5188,7 +5209,13 @@ void ClientThink_real( gentity_t *ent ) {
 		pm.tracemask &= ~CONTENTS_BODY;
 	}
 	if ( G_MemeGripNoclip( ent ) ) {
-		pm.tracemask &= ~( CONTENTS_SOLID | CONTENTS_PLAYERCLIP | CONTENTS_TERRAIN | CONTENTS_MONSTERCLIP );
+		pm.tracemask &= ~( CONTENTS_SOLID | CONTENTS_PLAYERCLIP | CONTENTS_TERRAIN | CONTENTS_MONSTERCLIP | CONTENTS_BODY );
+	}
+	else if ( G_MemeGripOverlap( ent ) ) {
+		pm.tracemask &= ~CONTENTS_BODY;
+	}
+	else {
+		client->memeGripNoclipTime = 0;
 	}
 	pm.trace = trap_Trace;
 	pm.pointcontents = trap_PointContents;

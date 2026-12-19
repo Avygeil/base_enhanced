@@ -5885,7 +5885,7 @@ void DoGripAction(gentity_t *self, forcePowers_t forcePower)
 		const playerState_t *followPs = meme ? GripAimPs(self) : &self->client->ps;
 		vec3_t holdSpot;
 		if (meme)
-		{ // the victim passes through brushes until near the hold spot (and while still inside one)
+		{ // the victim passes through brushes and players until near the hold spot (and while still inside one)
 			trace_t solidTr;
 			gripEnt->client->memeGripTime = level.time;
 			AngleVectors(followPs->viewangles, fwd, NULL, NULL);
@@ -5910,7 +5910,7 @@ void DoGripAction(gentity_t *self, forcePowers_t forcePower)
 			qboolean noclip = Distance(holdSpot, gripEnt->client->ps.origin) > 64 ? qtrue : qfalse;
 			if (!noclip) {
 				trap_Trace(&solidTr, gripEnt->client->ps.origin, gripEnt->r.mins, gripEnt->r.maxs, gripEnt->client->ps.origin,
-					gripEnt->s.number, CONTENTS_SOLID | CONTENTS_PLAYERCLIP | CONTENTS_TERRAIN);
+					gripEnt->s.number, CONTENTS_SOLID | CONTENTS_PLAYERCLIP | CONTENTS_TERRAIN | CONTENTS_BODY);
 				noclip = solidTr.startsolid || solidTr.allsolid ? qtrue : qfalse;
 			}
 			if (noclip)
