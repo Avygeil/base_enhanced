@@ -1565,6 +1565,14 @@ Cmd_Team_f
 */
 void Cmd_Race_f( gentity_t *ent );
 void Cmd_Team_f( gentity_t *ent ) {
+	if (G_MultiSpec_Forced(ent)) {
+		// it may only go to spectators
+		char arg[MAX_TOKEN_CHARS];
+		trap_Argv(1, arg, sizeof(arg));
+		if (trap_Argc() != 2 || ent->client->sess.sessionTeam == TEAM_SPECTATOR || Q_stricmpn(arg, "s", 1) || !Q_stricmp(arg, "score") || !Q_stricmp(arg, "scoreboard"))
+			return;
+	}
+
 	if (g_lockdown.integer && !ent->client->account)
 		return;
 
@@ -2075,6 +2083,9 @@ void Cmd_Follow_f( gentity_t *ent ) {
 	int		i;
 	char	arg[MAX_TOKEN_CHARS];
 
+	if (G_MultiSpec_Forced(ent))
+		return;
+
 	if (G_EatHeldBy(ent))
 		return;
 
@@ -2137,6 +2148,9 @@ Cmd_FollowCycle_f
 void Cmd_FollowCycle_f( gentity_t *ent, int dir ) {
 	int		order[MAX_CLIENTS], count, pos = -1, i;
 
+	if (G_MultiSpec_Forced(ent))
+		return;
+
 	if (G_EatHeldBy(ent))
 		return;
 
@@ -2196,6 +2210,9 @@ void Cmd_FollowFlag_f( gentity_t *ent )
 	int		clientnum;
 	int		original;
 
+	if (G_MultiSpec_Forced(ent))
+		return;
+
 	if (G_EatHeldBy(ent))
 		return;
 
@@ -2251,6 +2268,9 @@ void Cmd_FollowFlag_f( gentity_t *ent )
 }
 
 void Cmd_FollowTarget_f(gentity_t *ent) {
+	if (G_MultiSpec_Forced(ent))
+		return;
+
 	if (G_EatHeldBy(ent))
 		return;
 
@@ -6735,6 +6755,10 @@ Cmd_Race_f
 */
 void Cmd_Race_f( gentity_t *ent ) {
 	if ( !ent || !ent->client ) {
+		return;
+	}
+
+	if ( G_MultiSpec_Forced( ent ) ) {
 		return;
 	}
 

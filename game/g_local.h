@@ -3981,6 +3981,7 @@ extern vmCvar_t		g_multiSpec;
 void		G_MultiSpec_Init( void );
 void		G_MultiSpec_Cmd( gentity_t *ent );
 qboolean	G_MultiSpec_Active( gentity_t *ent );
+qboolean	G_MultiSpec_Forced( const gentity_t *ent );
 void		G_MultiSpec_Stop( gentity_t *ent, qboolean resumeFollow );
 void		G_MultiSpec_Buttons( gentity_t *ent, int buttons, int oldbuttons );
 void		G_MultiSpec_EndFrame( gentity_t *ent );

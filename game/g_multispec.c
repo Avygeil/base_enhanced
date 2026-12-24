@@ -284,6 +284,14 @@ qboolean G_MultiSpec_Active( gentity_t *ent ) {
 		&& ent->client->sess.spectatorState == SPECTATOR_FREE );
 }
 
+// the elo bot records demos for players to download: in ctf it always watches both halves on auto
+qboolean G_MultiSpec_Forced( const gentity_t *ent ) {
+	const gclient_t *cl = ent ? ent->client : NULL;
+
+	return (qboolean)( g_multiSpec.integer && MS_AutoAvailable() && cl && cl->account
+		&& ( cl->account->flags & ACCOUNTFLAG_ELOBOTSELFHOST ) && !Q_stricmpclean( cl->pers.netname, "elo BOT" ) );
+}
+
 static qboolean MS_ViewValid( const gentity_t *v ) {
 	return (qboolean)( v && v->inuse && v->classname && !strcmp( v->classname, "multispec_view" ) );
 }
@@ -364,7 +372,7 @@ static void MS_PlacePending( multiSpec_t *m ) {
 	}
 }
 
-static void MS_Start( gentity_t *ent, const int *resume ) {
+static void MS_Start( gentity_t *ent, const int *resume, qboolean quiet ) {
 	multiSpec_t	*m = &ms[ent - g_entities];
 	gclient_t	*cl = ent->client;
 	int			was = -1, i;
@@ -373,7 +381,9 @@ static void MS_Start( gentity_t *ent, const int *resume ) {
 		return;
 	}
 	if ( cl->sess.sessionTeam != TEAM_SPECTATOR || cl->tempSpectate >= level.time ) {
-		trap_SendServerCommand( ent - g_entities, "print \"Multi spec is for spectators.\n\"" );
+		if ( !quiet ) {
+			trap_SendServerCommand( ent - g_entities, "print \"Multi spec is for spectators.\n\"" );
+		}
 		return;
 	}
 	for ( i = 0; i < MS_HALVES * 2; i++ ) {
@@ -383,7 +393,9 @@ static void MS_Start( gentity_t *ent, const int *resume ) {
 			*e = NULL;
 			if ( level.num_entities > ENTITYNUM_MAX_NORMAL - 8 ) {
 				// an entity is needed and running out would end the server
-				trap_SendServerCommand( ent - g_entities, "print \"Multi spec is not available right now.\n\"" );
+				if ( !quiet ) {
+					trap_SendServerCommand( ent - g_entities, "print \"Multi spec is not available right now.\n\"" );
+				}
 				return;
 			}
 		}
@@ -509,7 +521,7 @@ void G_MultiSpec_Cmd( gentity_t *ent ) {
 	char	arg[16], arg2[16];
 	int		half = -1;
 
-	if ( !g_multiSpec.integer || !ent->client ) {
+	if ( !g_multiSpec.integer || !ent->client || G_MultiSpec_Forced( ent ) ) {
 		return;
 	}
 	trap_Argv( 1, arg, sizeof( arg ) );
@@ -525,7 +537,7 @@ void G_MultiSpec_Cmd( gentity_t *ent ) {
 			resume[0] = atoi( arg2 );
 			resume[1] = atoi( arg3 );
 			if ( !m->on ) {
-				MS_Start( ent, resume );
+				MS_Start( ent, resume, qfalse );
 			} else {
 				// already on: the players asked for are still placed
 				m->pending[0] = resume[0];
@@ -533,7 +545,7 @@ void G_MultiSpec_Cmd( gentity_t *ent ) {
 				m->pendingUntil = level.time + MS_RESUME_MS;
 			}
 		} else if ( !m->on ) {
-			MS_Start( ent, NULL );
+			MS_Start( ent, NULL, qfalse );
 		}
 	} else if ( !Q_stricmp( arg, "off" ) ) {
 		G_MultiSpec_Stop( ent, qtrue );
@@ -564,6 +576,9 @@ void G_MultiSpec_Buttons( gentity_t *ent, int buttons, int oldbuttons ) {
 	multiSpec_t			*m = &ms[ent - g_entities];
 	int					i;
 
+	if ( G_MultiSpec_Forced( ent ) ) {
+		return;
+	}
 	for ( i = 0; i < MS_HALVES; i++ ) {
 		if ( ( buttons & bits[i] ) && !( oldbuttons & bits[i] ) ) {
 			m->pressTime[i] = level.time;
@@ -952,6 +967,14 @@ void G_MultiSpec_Sweep( void ) {
 		MS_NoteFall( i );
 		if ( m->on && !MS_Allowed( ent ) ) {
 			G_MultiSpec_Stop( ent, qfalse );
+		}
+		if ( ent->inuse && ent->client && ent->client->pers.connected == CON_CONNECTED
+			&& ent->client->sess.sessionTeam == TEAM_SPECTATOR && !level.intermissiontime
+			&& G_MultiSpec_Forced( ent ) ) {
+			if ( !m->on ) {
+				MS_Start( ent, NULL, qtrue );		// also ends a follow; retried next frame if it could not start
+			}
+			m->autoFlag[0] = m->autoFlag[1] = qtrue;
 		}
 		if ( !m->on && ( m->view[0] || m->view[1] || m->ext[0] || m->ext[1] )
 			&& ( !ent->client || ent->client->pers.connected != CON_CONNECTED
