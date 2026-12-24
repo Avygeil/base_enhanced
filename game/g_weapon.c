@@ -2326,6 +2326,10 @@ static void DEMP2_AltDamagePass( gentity_t *ent, gentity_t *myOwner, float radiu
 			continue;
 		}
 
+		qboolean isRocket = VALIDSTRING(gent->classname) && (!Q_stricmp(gent->classname, "rocket_proj") || (!Q_stricmp(gent->classname, "vehicle_proj") && gent->s.weapon == WP_ROCKET_LAUNCHER));
+		if (isRocket && !g_dempAltBlowsUpRockets.integer)
+			continue;
+
 		// don't damage racers
 		if ( gent->client && gent->client->sess.inRacemode )
 		{
