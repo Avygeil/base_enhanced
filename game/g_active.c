@@ -1900,6 +1900,43 @@ static qboolean G_MemeGripOverlap(const gentity_t *ent) {
 	return qfalse;
 }
 
+// near hagrent's unreachable concussion rifle, endy walks through the glass in front of it
+#define ENDYGLASS_RANGE		160
+static qboolean G_EndyGlass(gentity_t *ent) {
+	if (level.wasRestarted || !ent->client || !ent->client->account || Q_stricmp(ent->client->account->name, "endy"))
+		return qfalse;
+	if (!Q_stristrclean(level.mapname, "hagrent") || IsRacerOrSpectator(ent))
+		return qfalse;
+
+	for (int i = MAX_CLIENTS; i < level.num_entities; i++) {
+		const gentity_t *rifle = &g_entities[i];
+		if (!rifle->inuse || !rifle->item || rifle->item->giType != IT_WEAPON || rifle->item->giTag != WP_CONCUSSION || (rifle->flags & FL_DROPPED_ITEM))
+			continue;
+
+		int axis;
+		for (axis = 0; axis < 3; axis++) {
+			if (fabs(ent->client->ps.origin[axis] - rifle->r.currentOrigin[axis]) > ENDYGLASS_RANGE)
+				break;
+		}
+		if (axis == 3)
+			return qtrue;
+	}
+	return qfalse;
+}
+
+// placed shields, sentries etc. are solid but not opaque either: mark them during endy's move so they still block him
+static void G_EndyGlassKeepSolids(qboolean on) {
+	for (int i = MAX_CLIENTS; i < level.num_entities; i++) {
+		gentity_t *solid = &g_entities[i];
+		if (!solid->inuse || solid->r.bmodel || !(solid->r.contents & CONTENTS_SOLID))
+			continue;
+		if (on)
+			solid->r.contents |= CONTENTS_OPAQUE;
+		else
+			solid->r.contents &= ~CONTENTS_OPAQUE;
+	}
+}
+
 qboolean IsMoving(const gclient_t *client) {
 	if (!client) {
 		assert(qfalse);
@@ -5217,6 +5254,11 @@ void ClientThink_real( gentity_t *ent ) {
 	else {
 		client->memeGripNoclipTime = 0;
 	}
+	const qboolean endyGlass = !G_MemeGripNoclip( ent ) && G_EndyGlass( ent );
+	if ( endyGlass ) {
+		// glass is solid but not opaque; floors and walls are both
+		pm.tracemask = ( pm.tracemask & ~( CONTENTS_SOLID | CONTENTS_PLAYERCLIP ) ) | CONTENTS_OPAQUE;
+	}
 	pm.trace = trap_Trace;
 	pm.pointcontents = trap_PointContents;
 	pm.debugLevel = g_debugMove.integer;
@@ -5434,7 +5476,11 @@ void ClientThink_real( gentity_t *ent ) {
 #endif
 	}
 
+	if ( endyGlass )
+		G_EndyGlassKeepSolids( qtrue );
 	Pmove (&pm);
+	if ( endyGlass )
+		G_EndyGlassKeepSolids( qfalse );
 
 	if ( WP_SaberAnimOnGrid( ent ) )
 	{
