@@ -2677,6 +2677,8 @@ void Cmd_FollowCycle_f( gentity_t *ent, int dir );
 void Cmd_SaberAttackCycle_f(gentity_t *ent);
 int G_ItemUsable(playerState_t *ps, int forcedUse);
 void Cmd_ToggleSaber_f(gentity_t *ent);
+qboolean G_CanPickSaberStyleWhileOff( gentity_t *ent );
+int G_SaberHolsteredState( gentity_t *ent );
 void Cmd_EngageDuel_f(gentity_t *ent);
 void Cmd_PrintStats_f(gentity_t *ent);
 void Cmd_Help_f( gentity_t *ent );
@@ -4421,6 +4423,7 @@ extern vmCvar_t		g_waitForAFKThresholdTroll;
 extern vmCvar_t		g_waitForAFKMinPlayers;
 extern vmCvar_t		g_printCountry;
 extern vmCvar_t		g_redirectWrongThTeBinds;
+extern vmCvar_t		g_saberStyleWhileOff;
 
 int validateAccount(const char* username, const char* password, int num);
 void unregisterUser(const char* username);

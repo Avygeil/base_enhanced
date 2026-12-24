@@ -1644,7 +1644,7 @@ qboolean PM_AdjustAngleForWallJump( playerState_t *ps, usercmd_t *ucmd, qboolean
 				{//if got to hold part of anim, play hold anim
 					if ( ps->legsTimer <= 300 )
 					{
-						ps->saberHolstered = 2;
+						ps->saberHolstered = ( ps->saberHolstered & 1 ) ? 3 : 2; // keep the single style
 						PM_SetAnim( SETANIM_BOTH, BOTH_FORCEWALLRELEASE_FORWARD+(ps->legsAnim-BOTH_FORCEWALLHOLD_FORWARD), SETANIM_FLAG_OVERRIDE|SETANIM_FLAG_HOLD, 0 );
 						ps->legsTimer = ps->torsoTimer = 150;
 					}
@@ -6592,7 +6592,7 @@ static void PM_Weapon( void )
 			((veh->m_pVehicle && veh->m_pVehicle->m_pVehicleInfo->type == VH_WALKER) || (veh->m_pVehicle && veh->m_pVehicle->m_pVehicleInfo->type == VH_FIGHTER)) )
 		{//riding a walker/fighter
 			//keep saber off, do no weapon stuff at all!
-			pm->ps->saberHolstered = 2;
+			pm->ps->saberHolstered = ( pm->ps->saberHolstered & 1 ) ? 3 : 2; // keep the single style
 #ifdef QAGAME
 			pm->cmd.buttons &= ~(BUTTON_ATTACK|BUTTON_ALT_ATTACK);
 #else
