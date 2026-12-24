@@ -673,6 +673,7 @@ vmCvar_t	d_debugPushPullLOS;
 vmCvar_t	g_mindTrickBuff;
 vmCvar_t	g_drainRework;
 vmCvar_t	g_fixForceTimers;
+vmCvar_t	g_shieldPlaceDelay;
 vmCvar_t	g_fixForceRegenTime;
 vmCvar_t	g_tickProbe;
 vmCvar_t	g_tickFix;
@@ -1370,6 +1371,7 @@ static cvarTable_t		gameCvarTable[] = {
 	{ &g_gripRework, "g_gripRework", "0", CVAR_ARCHIVE | CVAR_LATCH, 0, qtrue },
 	{ &g_drainRework, "g_drainRework", "0", CVAR_ARCHIVE | CVAR_LATCH, 0, qtrue },
 	{ &g_fixForceTimers, "g_fixForceTimers", "1", CVAR_ARCHIVE, 0, qtrue },
+	{ &g_shieldPlaceDelay, "g_shieldPlaceDelay", "0", CVAR_ARCHIVE, 0, qtrue },
 	{ &g_fixForceRegenTime, "g_fixForceRegenTime", "0", CVAR_ARCHIVE, 0, qtrue },
 	{ &g_tickProbe, "g_tickProbe", "0", 0, 0, qfalse },
 	{ &g_tickFix, "g_tickFix", "0", CVAR_ARCHIVE, 0, qtrue },

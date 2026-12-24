@@ -285,7 +285,7 @@ void ShieldTouch(gentity_t *self, gentity_t *other, trace_t *trace)
 }
 
 
-// After a short delay, create the shield by expanding in all directions.
+// After a short delay (g_shieldPlaceDelay), create the shield by expanding in all directions.
 void CreateShield(gentity_t *ent)
 {
 	trace_t		tr;
@@ -461,7 +461,7 @@ qboolean PlaceShield(gentity_t *playerent)
 				shield->s.angles[YAW] = 90;
 			}
 			shield->think = CreateShield;
-			shield->nextthink = level.time + 500;	// power up after .5 seconds
+			shield->nextthink = level.time + (g_shieldPlaceDelay.integer ? 500 : 0); // 0: powers up on the next frame
 			shield->parent = playerent;
 			shield->memeSpawnTime = level.time;
 
@@ -500,7 +500,10 @@ qboolean PlaceShield(gentity_t *playerent)
 			}
 
 			// Play placing sound...
-			G_AddEvent(shield, EV_GENERAL_SOUND, shieldAttachSound);
+			if (g_shieldPlaceDelay.integer)
+				G_AddEvent(shield, EV_GENERAL_SOUND, shieldAttachSound);
+			else // on its own entity: the activate sound is the shield's event this frame
+				G_SoundAtLoc(shield->r.currentOrigin, CHAN_AUTO, shieldAttachSound);
 
 			return qtrue;
 		}
