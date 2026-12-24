@@ -3487,7 +3487,7 @@ void TellPlayerToRateMap(gclient_t *client) {
 	static qboolean toldToRate[MAX_CLIENTS] = { qfalse };
 
 	char mapFileName[MAX_QPATH] = { 0 };
-	if (!G_DBGetLiveMapNameForMapName(level.mapname, mapFileName, sizeof(mapFileName)) || mapFileName[0])
+	if (!G_DBGetLiveMapNameForMapName(level.mapname, mapFileName, sizeof(mapFileName)) || !mapFileName[0])
 		Q_strncpyz(mapFileName, level.mapname, sizeof(mapFileName));
 
 	if (g_vote_tierlist.integer && clientNum >= 0 && clientNum < MAX_CLIENTS &&

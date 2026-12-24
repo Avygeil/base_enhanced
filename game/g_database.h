@@ -429,6 +429,9 @@ qboolean G_DBSetMapAliasLive(const char *filename, char *aliasOut, size_t aliasO
 qboolean G_DBGetLiveMapFilenameForAlias(const char *alias, char *result, size_t resultSize);
 qboolean G_DBGetAliasForMapName(const char *filename, char *result, size_t resultSize, qboolean *isliveOut);
 qboolean G_DBGetLiveMapNameForMapName(const char *filename, char *result, size_t resultSize);
+void G_DBGetLiveStatusString(const char *filename, qboolean isLiveInDb, char *out, size_t outSize);
+qboolean G_DBGetWhitelistedVersionOfMap(const char *filename, char *result, size_t resultSize);
+int G_DBNumWhitelistedVersionsOfAlias(const char *alias);
 
 void DB_LoadAddedItems(void);
 qboolean DB_SaveAddedItem(changedItem_t *item);

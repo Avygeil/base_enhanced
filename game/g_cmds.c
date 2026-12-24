@@ -7951,7 +7951,30 @@ qboolean GetMatchingMap(const char *in, char *out, size_t outSize) {
 		return qtrue;
 	}
 
+	// no such filename; see if it's an alias (e.g. "ansion")
+	char live[MAX_QPATH] = { 0 };
+	if (G_DBGetLiveMapFilenameForAlias(lowercase, live, sizeof(live)) && !G_DoesMapSupportGametype(live, GT_CTF)) {
+		Q_strncpyz(out, live, outSize);
+		return qtrue;
+	}
+
 	return qfalse;
+}
+
+// like GetMatchingMap, but if the matching file isn't on the tier whitelist, an alias with the same name is preferred
+// e.g. "ansion" outputs a version of the map with that alias, even if an unrelated mp/ctf_ansion exists
+static qboolean GetMatchingTierMap(const char *in, char *out, size_t outSize) {
+	if (!GetMatchingMap(in, out, outSize))
+		return qfalse;
+
+	char live[MAX_QPATH] = { 0 }, whitelisted[MAX_QPATH] = { 0 };
+	if (!G_DBGetWhitelistedVersionOfMap(out, whitelisted, sizeof(whitelisted)) &&
+		G_DBGetLiveMapFilenameForAlias(in, live, sizeof(live)) && !G_DoesMapSupportGametype(live, GT_CTF) &&
+		G_DBGetWhitelistedVersionOfMap(live, whitelisted, sizeof(whitelisted))) {
+		Q_strncpyz(out, live, outSize);
+	}
+
+	return qtrue;
 }
 
 // e.g. an input of 2.12345 returns MAPTIER_C (2)
@@ -8163,7 +8186,7 @@ static void Cmd_Tier_f(gentity_t *ent) {
 		}
 
 		char mapFileName[MAX_QPATH] = { 0 };
-		if (!GetMatchingMap(enteredMap, mapFileName, sizeof(mapFileName))) {
+		if (!GetMatchingTierMap(enteredMap, mapFileName, sizeof(mapFileName))) {
 			PrintIngame(clientNum, "Unable to find any map matching '%s^7'\n", enteredMap);
 			return;
 		}
@@ -8217,7 +8240,7 @@ static void Cmd_Tier_f(gentity_t *ent) {
 		}
 
 		char mapFileName[MAX_QPATH] = { 0 };
-		if (!GetMatchingMap(arg2, mapFileName, sizeof(mapFileName))) {
+		if (!GetMatchingTierMap(arg2, mapFileName, sizeof(mapFileName))) {
 			PrintIngame(clientNum, "Unable to find any map matching '%s^7'\n", arg2);
 			return;
 		}
@@ -8226,6 +8249,11 @@ static void Cmd_Tier_f(gentity_t *ent) {
 		G_DBGetLiveMapNameForMapName(mapFileName, liveFileName, sizeof(liveFileName));
 		if (!liveFileName[0])
 			Q_strncpyz(liveFileName, mapFileName, sizeof(liveFileName));
+
+		// ratings are stored under the whitelisted version
+		char whitelistedFileName[MAX_QPATH] = { 0 };
+		if (G_DBGetWhitelistedVersionOfMap(mapFileName, whitelistedFileName, sizeof(whitelistedFileName)))
+			Q_strncpyz(mapFileName, whitelistedFileName, sizeof(mapFileName));
 
 		mapTier_t existingTier = G_DBGetTierOfSingleMap(va("%d", ent->client->account->id), mapFileName, qfalse);
 		if (existingTier == MAPTIER_INVALID) {
@@ -8299,7 +8327,7 @@ static void Cmd_Tier_f(gentity_t *ent) {
 				Q_strncpyz(mapFileName, Cvar_VariableString("mapname"), sizeof(mapFileName));
 		}
 		else { // view a specific map name
-			if (!GetMatchingMap(arg1, mapFileName, sizeof(mapFileName))) {
+			if (!GetMatchingTierMap(arg1, mapFileName, sizeof(mapFileName))) {
 				tryingUnknownSubcommand = qtrue;
 				goto tryFindPlayerFromNoArgs; // blow me fuckhead
 			}

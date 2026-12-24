@@ -1597,17 +1597,21 @@ const char* const sqlListMapsInPool =
 "FROM pools                                                                  \n"
 "JOIN pool_has_map                                                           \n"
 "ON pools.pool_id = pool_has_map.pool_id                                     \n"
-"WHERE short_name = ? AND mapname <> ?                                         ";
+"WHERE short_name = ?1 AND mapname <> ?2                                     \n"
+"AND mapname NOT IN (SELECT filename FROM mapaliases WHERE alias =           \n"
+"(SELECT alias FROM mapaliases WHERE filename = ?2))                         \n";
 
 const char *const sqlListMapsInPoolWithCooldown =
 "SELECT long_name, pools.pool_id, mapname, weight                            \n"
 "FROM pools                                                                  \n"
 "JOIN pool_has_map                                                           \n"
 "ON pools.pool_id = pool_has_map.pool_id                                     \n"
-"LEFT JOIN lastplayedmap ON mapname = lastplayedmap.map                      \n"
-"WHERE short_name = ? AND mapname <> ?                                       \n"
-"AND (lastplayedmap.map IS NULL OR                                           \n"
-"strftime('%s', 'now') - lastplayedmap.datetime > ?)                         \n";
+"LEFT JOIN lastplayedmaporalias ON mapname = lastplayedmaporalias.map        \n"
+"WHERE short_name = ?1 AND mapname <> ?2                                     \n"
+"AND mapname NOT IN (SELECT filename FROM mapaliases WHERE alias =           \n"
+"(SELECT alias FROM mapaliases WHERE filename = ?2))                         \n"
+"AND (lastplayedmaporalias.map IS NULL OR                                    \n"
+"strftime('%s', 'now') - lastplayedmaporalias.datetime > ?3)                 \n";
 
 const char* const sqlFindPool =
 "SELECT pools.pool_id, long_name                                             \n"
@@ -2032,6 +2036,14 @@ static qboolean RememberedMapMatches(genericNode_t *node, void *userData) {
 	return qfalse;
 }
 
+// whether the file that gets loaded if this map wins a vote (i.e. its live version, if it has one) is on the server
+static qboolean VotedMapExists(const char *mapFileName) {
+	char live[MAX_QPATH] = { 0 };
+	if (G_DBGetLiveMapNameForMapName(mapFileName, live, sizeof(live)) && live[0])
+		return MapExistsQuick(live);
+	return MapExistsQuick(mapFileName);
+}
+
 // Versatile method to retrieve a tier list in the form of a malloc'd list_t pointer, with several customizable parameters.
 // commaSeparatedAccountIds: null for zero accounts, e.g. "1" for one account, e.g. "1,2,3,4" for multiple accounts.
 // singleMapFileName: null for all maps; otherwise specify a map to just check one specific map.
@@ -2129,6 +2141,12 @@ static list_t *GetTierList(const char *commaSeparatedAccountIds, const char *sin
 		const char *mapFileName = (const char *)sqlite3_column_text(statement, 0);
 		double average = sqlite3_column_double(statement, 1);
 		mapTier_t tier = MapTierForDouble(average);
+
+		// only votes use random order; don't offer (or count) maps that can't be loaded
+		if (randomize && !VotedMapExists(mapFileName)) {
+			rc = trap_sqlite3_step(statement);
+			continue;
+		}
 
 		// check if map is banned right now
 		rememberedMultivoteMap_t *remembered = ListFind(&level.rememberedMultivoteMapsList, RememberedMapMatches, (char *)mapFileName, NULL);
@@ -2232,7 +2250,10 @@ qboolean G_DBTierlistMapIsWhitelisted(const char *mapName, qboolean anyVersion,
 		return qfalse;
 
 	char mapFileName[MAX_QPATH] = { 0 };
-	GetMatchingMap(mapName, mapFileName, sizeof(mapFileName));
+	if (MapExistsQuick(mapName)) // already an exact filename; don't let ctf_x turn into mp/ctf_x
+		Q_strncpyz(mapFileName, mapName, sizeof(mapFileName));
+	else
+		GetMatchingMap(mapName, mapFileName, sizeof(mapFileName));
 	if (!mapFileName[0])
 		return qfalse;
 
@@ -2252,13 +2273,16 @@ qboolean G_DBTierlistMapIsWhitelisted(const char *mapName, qboolean anyVersion,
 			found = !!(sqlite3_column_int(statement, 0));
 
 		if (found) {
-			const char *whitelistedFilename = sqlite3_column_text(statement, 1);
-			if (VALIDSTRING(whitelistedFilename) && whitelistedFilenameOut && whitelistedFilenameOutSize)
-				Q_strncpyz(whitelistedFilenameOut, whitelistedFilename, whitelistedFilenameOutSize);
+			G_DBGetWhitelistedVersionOfMap(mapFileName, whitelistedFilenameOut, whitelistedFilenameOutSize);
 
 			const char *liveFilename = sqlite3_column_text(statement, 2);
 			if (VALIDSTRING(liveFilename) && liveFilenameOut && liveFilenameOutSize)
 				Q_strncpyz(liveFilenameOut, liveFilename, liveFilenameOutSize);
+
+			// a listed beta map overrides the db's live version
+			char effectiveLive[MAX_QPATH] = { 0 };
+			if (liveFilenameOut && liveFilenameOutSize && G_DBGetLiveMapNameForMapName(mapFileName, effectiveLive, sizeof(effectiveLive)))
+				Q_strncpyz(liveFilenameOut, effectiveLive, liveFilenameOutSize);
 		}
 	}
 	else {
@@ -2973,12 +2997,13 @@ void G_DBTierStats(int clientNum) {
 	int numMostPlayedMaps = 0;
 	while (rc == SQLITE_ROW) {
 		const char *mapFileName = (const char *)sqlite3_column_text(statement, 0);
+		const qboolean unrated = (sqlite3_column_type(statement, 1) == SQLITE_NULL);
 		double average = sqlite3_column_double(statement, 1);
 		int count = sqlite3_column_int(statement, 2);
 		if (VALIDSTRING(mapFileName)) {
 			char shortName[MAX_QPATH];
 			GetShortNameForMapFileName(mapFileName, shortName, sizeof(shortName));
-			Com_sprintf(mostPlayedMaps[numMostPlayedMaps], sizeof(mostPlayedMaps[numMostPlayedMaps]), "%s%s^7 (%d)", GetTierColorForTier(MapTierForDouble(average)), shortName, count);
+			Com_sprintf(mostPlayedMaps[numMostPlayedMaps], sizeof(mostPlayedMaps[numMostPlayedMaps]), "%s%s^7 (%d)", unrated ? "^7" : GetTierColorForTier(MapTierForDouble(average)), shortName, count);
 			numMostPlayedMaps++;
 		}
 		rc = trap_sqlite3_step(statement);
@@ -2991,12 +3016,13 @@ void G_DBTierStats(int clientNum) {
 	int numLeastPlayedMaps = 0;
 	while (rc == SQLITE_ROW) {
 		const char *mapFileName = (const char *)sqlite3_column_text(statement, 0);
+		const qboolean unrated = (sqlite3_column_type(statement, 1) == SQLITE_NULL);
 		double average = sqlite3_column_double(statement, 1);
 		int count = sqlite3_column_int(statement, 2);
 		if (VALIDSTRING(mapFileName)) {
 			char shortName[MAX_QPATH];
 			GetShortNameForMapFileName(mapFileName, shortName, sizeof(shortName));
-			Com_sprintf(leastPlayedMaps[numLeastPlayedMaps], sizeof(leastPlayedMaps[numLeastPlayedMaps]), "%s%s^7 (%d)", GetTierColorForTier(MapTierForDouble(average)), shortName, count);
+			Com_sprintf(leastPlayedMaps[numLeastPlayedMaps], sizeof(leastPlayedMaps[numLeastPlayedMaps]), "%s%s^7 (%d)", unrated ? "^7" : GetTierColorForTier(MapTierForDouble(average)), shortName, count);
 			numLeastPlayedMaps++;
 		}
 		rc = trap_sqlite3_step(statement);
@@ -3447,7 +3473,7 @@ qboolean G_DBSelectTierlistMaps(MapSelectedCallback callback, void *context) {
 					continue;
 
 				// we found a map that matches the current tier; pick it
-				if (MapExistsQuick(data->mapFileName)) { // one last double check to make sure the map actually exists
+				if (VotedMapExists(data->mapFileName)) { // one last double check to make sure the map actually exists
 					char mapShortName[MAX_QPATH] = { 0 };
 					GetShortNameForMapFileName(data->mapFileName, mapShortName, sizeof(mapShortName));
 					if (g_vote_tierlist_debug.integer)
@@ -3474,7 +3500,7 @@ qboolean G_DBSelectTierlistMaps(MapSelectedCallback callback, void *context) {
 	int rc = trap_sqlite3_step(statement);
 	while (rc == SQLITE_ROW) {
 		const char *map = (const char *)sqlite3_column_text(statement, 0);
-		if (MapExistsQuick(map)) {
+		if (VotedMapExists(map)) {
 			rememberedMultivoteMap_t *add = ListAdd(&top6Maps, sizeof(rememberedMultivoteMap_t));
 			Q_strncpyz(add->mapFilename, map, sizeof(add->mapFilename));
 		}
@@ -3489,7 +3515,7 @@ qboolean G_DBSelectTierlistMaps(MapSelectedCallback callback, void *context) {
 	rc = trap_sqlite3_step(statement);
 	while (rc == SQLITE_ROW) {
 		const char *map = (const char *)sqlite3_column_text(statement, 0);
-		if (MapExistsQuick(map)) {
+		if (VotedMapExists(map)) {
 			rememberedMultivoteMap_t *add = ListAdd(&top10Maps, sizeof(rememberedMultivoteMap_t));
 			Q_strncpyz(add->mapFilename, map, sizeof(add->mapFilename));
 		}
@@ -4108,6 +4134,12 @@ qboolean G_DBSelectTierlistMaps(MapSelectedCallback callback, void *context) {
 			char *selectedBetaMap = betaMaps[i];
 			if (!MapExistsQuick(betaMaps[i]))
 				continue;
+
+			// if another version of this map is whitelisted, use that name so that play counts, rerolls, etc. work
+			// and the map can't be offered twice; the first listed beta of a map counts as live, so that is what gets loaded
+			char whitelistedVersion[MAX_QPATH] = { 0 };
+			if (G_DBGetWhitelistedVersionOfMap(betaMaps[i], whitelistedVersion, sizeof(whitelistedVersion)))
+				Q_strncpyz(betaMaps[i], whitelistedVersion, sizeof(betaMaps[i]));
 
 			// initial check 1: check if this one is already among the choices and thus doesn't need to be subbed in
 			qboolean betaMapAlreadyIncluded = qfalse;
@@ -5829,46 +5861,51 @@ typedef struct {
 	int				winrateRank;
 } perMapWinrate_t;
 
+// all versions of an aliased map are counted together
 const char *const sqlGetPerMapWinrateAllPos =
 "WITH t AS ( "
 "WITH wins AS ( "
-"SELECT account_id, playerpugteampos.pos, map, count(*) AS wincount "
+"SELECT account_id, playerpugteampos.pos, COALESCE(mapaliases.alias, pugs.map) COLLATE NOCASE AS mapkey, count(*) AS wincount "
 "FROM playerpugteampos "
 "JOIN sessions ON sessions.session_id = playerpugteampos.session_id "
 "JOIN pugs ON pugs.match_id = playerpugteampos.match_id "
+"LEFT JOIN mapaliases ON mapaliases.filename = pugs.map "
 "WHERE playerpugteampos.team = win_team "
-"GROUP BY account_id, map), "
+"GROUP BY account_id, mapkey), "
 "pugs_played AS ( "
-"SELECT account_id, playerpugteampos.pos, map, count(*) AS playcount "
+"SELECT account_id, playerpugteampos.pos, COALESCE(mapaliases.alias, pugs.map) COLLATE NOCASE AS mapkey, count(*) AS playcount "
 "FROM playerpugteampos "
 "JOIN sessions ON sessions.session_id = playerpugteampos.session_id "
 "JOIN pugs ON pugs.match_id = playerpugteampos.match_id "
-"GROUP BY account_id, map) "
-"SELECT wins.account_id, wins.map, playcount, wincount, CAST(wincount AS FLOAT) / CAST(playcount AS FLOAT) AS winrate FROM wins JOIN pugs_played ON wins.account_id = pugs_played.account_id AND wins.map = pugs_played.map "
+"LEFT JOIN mapaliases ON mapaliases.filename = pugs.map "
+"GROUP BY account_id, mapkey) "
+"SELECT wins.account_id, wins.mapkey, playcount, wincount, CAST(wincount AS FLOAT) / CAST(playcount AS FLOAT) AS winrate FROM wins JOIN pugs_played ON wins.account_id = pugs_played.account_id AND wins.mapkey = pugs_played.mapkey COLLATE NOCASE "
 "WHERE playcount >= 5 AND winrate %s 0.5 "
-"ORDER BY wins.account_id ASC, winrate %s, playcount, wins.map) "
-"SELECT account_id, map, playcount, wincount, winrate, RANK() OVER (PARTITION BY account_id ORDER BY winrate %s) AS winrate_rank FROM t;";
+"ORDER BY wins.account_id ASC, winrate %s, playcount, wins.mapkey) "
+"SELECT account_id, mapkey, playcount, wincount, winrate, RANK() OVER (PARTITION BY account_id ORDER BY winrate %s) AS winrate_rank FROM t;";
 
 const char *const sqlGetPerMapWinrateSpecificPos =
 "WITH t AS ( "
 "WITH wins AS ( "
-"SELECT account_id, playerpugteampos.pos, map, count(*) AS wincount "
+"SELECT account_id, playerpugteampos.pos, COALESCE(mapaliases.alias, pugs.map) COLLATE NOCASE AS mapkey, count(*) AS wincount "
 "FROM playerpugteampos "
 "JOIN sessions ON sessions.session_id = playerpugteampos.session_id "
 "JOIN pugs ON pugs.match_id = playerpugteampos.match_id "
+"LEFT JOIN mapaliases ON mapaliases.filename = pugs.map "
 "WHERE playerpugteampos.team = win_team AND pos = ?1 "
-"GROUP BY account_id, map), "
+"GROUP BY account_id, mapkey), "
 "pugs_played AS ( "
-"SELECT account_id, playerpugteampos.pos, map, count(*) AS playcount "
+"SELECT account_id, playerpugteampos.pos, COALESCE(mapaliases.alias, pugs.map) COLLATE NOCASE AS mapkey, count(*) AS playcount "
 "FROM playerpugteampos "
 "JOIN sessions ON sessions.session_id = playerpugteampos.session_id "
 "JOIN pugs ON pugs.match_id = playerpugteampos.match_id "
+"LEFT JOIN mapaliases ON mapaliases.filename = pugs.map "
 "WHERE pos = ?1 "
-"GROUP BY account_id, map) "
-"SELECT wins.account_id, wins.map, playcount, wincount, CAST(wincount AS FLOAT) / CAST(playcount AS FLOAT) AS winrate FROM wins JOIN pugs_played ON wins.account_id = pugs_played.account_id AND wins.map = pugs_played.map "
+"GROUP BY account_id, mapkey) "
+"SELECT wins.account_id, wins.mapkey, playcount, wincount, CAST(wincount AS FLOAT) / CAST(playcount AS FLOAT) AS winrate FROM wins JOIN pugs_played ON wins.account_id = pugs_played.account_id AND wins.mapkey = pugs_played.mapkey COLLATE NOCASE "
 "WHERE playcount >= 5 AND winrate %s 0.5 "
-"ORDER BY wins.account_id ASC, winrate %s, playcount, wins.map) "
-"SELECT account_id, map, playcount, wincount, winrate, RANK() OVER (PARTITION BY account_id ORDER BY winrate %s) AS winrate_rank FROM t;";
+"ORDER BY wins.account_id ASC, winrate %s, playcount, wins.mapkey) "
+"SELECT account_id, mapkey, playcount, wincount, winrate, RANK() OVER (PARTITION BY account_id ORDER BY winrate %s) AS winrate_rank FROM t;";
 
 const char *PerMapWinrateCallback(void *rowContext, void *columnContext) {
 	int index = (int)rowContext;
@@ -7859,6 +7896,42 @@ qboolean G_DBFixSwap_Fix(int recordId, int newPos) {
 	return qfalse;
 }
 
+// some stats are grouped by alias, so they need to be recalculated when an alias changes
+static void FlagStatsReloadForAliasChange(void) {
+	if (G_DBGetMetadataInteger("shouldReloadPlayerPugStats") != 2)
+		G_DBSetMetadata("shouldReloadPlayerPugStats", "1");
+}
+
+// maps listed in g_vote_betaMapForceInclude count as the live version of their alias
+// if several listed maps share the alias, the first one listed wins
+static qboolean GetListedBetaMapForAlias(const char *alias, char *result, size_t resultSize) {
+	if (!VALIDSTRING(alias) || !g_vote_betaMapForceInclude.string[0] || g_vote_betaMapForceInclude.string[0] == '0')
+		return qfalse;
+
+	char list[MAX_CVAR_VALUE_STRING] = { 0 };
+	Q_strncpyz(list, g_vote_betaMapForceInclude.string, sizeof(list));
+	for (char *token = strtok(list, ","); token; token = strtok(NULL, ",")) {
+		if (!MapExistsQuick(token))
+			continue;
+
+		char thisAlias[MAX_QPATH] = { 0 };
+		qboolean isLive = qfalse;
+		if (G_DBGetAliasForMapName(token, thisAlias, sizeof(thisAlias), &isLive) && !Q_stricmp(thisAlias, alias)) {
+			Q_strncpyz(result, token, resultSize);
+			return qtrue;
+		}
+	}
+
+	return qfalse;
+}
+
+// writes the text of the "live" column for a map that has an alias
+void G_DBGetLiveStatusString(const char *filename, qboolean isLiveInDb, char *out, size_t outSize) {
+	char live[MAX_QPATH] = { 0 };
+	const qboolean isLive = (G_DBGetLiveMapNameForMapName(filename, live, sizeof(live)) && !Q_stricmp(live, filename));
+	Q_strncpyz(out, isLive ? (isLiveInDb ? "^2Yes" : "^3Beta") : "No", outSize);
+}
+
 void G_DBListMapAliases(void) {
 	sqlite3_stmt *statement;
 	trap_sqlite3_prepare_v2(dbPtr, "SELECT filename, alias, CASE WHEN islive IS NOT NULL THEN 1 ELSE 0 END live, CASE WHEN (SELECT 1 FROM tierwhitelist WHERE tierwhitelist.map = mapaliases.alias) THEN 1 ELSE 0 END whitelisted FROM mapaliases ORDER BY alias ASC, filename ASC;", -1, &statement, 0);
@@ -7875,7 +7948,7 @@ void G_DBListMapAliases(void) {
 
 		Q_strncpyz(ma->filename, filename, sizeof(ma->filename));
 		Q_strncpyz(ma->alias, alias, sizeof(ma->alias));
-		Q_strncpyz(ma->live, live ? "^2Yes" : "No", sizeof(ma->live));
+		G_DBGetLiveStatusString(ma->filename, !!live, ma->live, sizeof(ma->live));
 
 		rc = trap_sqlite3_step(statement);
 	}
@@ -7923,21 +7996,20 @@ void G_DBListMapAliases(void) {
 
 qboolean G_DBSetMapAlias(const char *filename, const char *alias, qboolean setLive) {
 	sqlite3_stmt *statement;
-
-	if (setLive) {
-		trap_sqlite3_prepare_v2(dbPtr, "UPDATE mapaliases SET islive = NULL WHERE alias = ?1;", -1, &statement, 0);
-		sqlite3_bind_text(statement, 1, alias, -1, SQLITE_STATIC);
-		trap_sqlite3_step(statement);
-		trap_sqlite3_reset(statement);
-	}
-
-	trap_sqlite3_prepare_v2(dbPtr, va("INSERT INTO mapaliases (filename, alias, islive) VALUES (?1, ?2, %s);", setLive ? "TRUE" : "NULL"), -1, &statement, 0);
+	trap_sqlite3_prepare_v2(dbPtr, "INSERT INTO mapaliases (filename, alias, islive) VALUES (?1, ?2, NULL);", -1, &statement, 0);
 	sqlite3_bind_text(statement, 1, filename, -1, SQLITE_STATIC);
 	sqlite3_bind_text(statement, 2, alias, -1, SQLITE_STATIC);
 	trap_sqlite3_step(statement);
 	qboolean success = sqlite3_changes(dbPtr) != 0;
 	trap_sqlite3_finalize(statement);
-	return success;
+
+	if (!success)
+		return qfalse; // the filename already has an alias
+
+	FlagStatsReloadForAliasChange();
+
+	// only touch the live version once we know the new row exists
+	return setLive ? G_DBSetMapAliasLive(filename, NULL, 0) : qtrue;
 }
 
 qboolean G_DBClearMapAlias(const char *filename) {
@@ -7947,6 +8019,8 @@ qboolean G_DBClearMapAlias(const char *filename) {
 	trap_sqlite3_step(statement);
 	qboolean success = sqlite3_changes(dbPtr) != 0;
 	trap_sqlite3_finalize(statement);
+	if (success)
+		FlagStatsReloadForAliasChange();
 	return success;
 }
 
@@ -7989,6 +8063,9 @@ qboolean G_DBGetLiveMapFilenameForAlias(const char *alias, char *result, size_t 
 		assert(qfalse);
 		return qfalse;
 	}
+
+	if (GetListedBetaMapForAlias(alias, result, resultSize))
+		return qtrue;
 
 	sqlite3_stmt *statement;
 	trap_sqlite3_prepare_v2(dbPtr, "SELECT filename FROM mapaliases WHERE alias = ? AND islive IS NOT NULL;", -1, &statement, 0);
@@ -8033,6 +8110,14 @@ qboolean G_DBGetLiveMapNameForMapName(const char *filename, char *result, size_t
 		return qfalse;
 	}
 
+	char alias[MAX_QPATH] = { 0 };
+	qboolean isLiveInDb = qfalse;
+	if (!G_DBGetAliasForMapName(filename, alias, sizeof(alias), &isLiveInDb))
+		return qfalse;
+
+	if (GetListedBetaMapForAlias(alias, result, resultSize))
+		return qtrue;
+
 	sqlite3_stmt *statement;
 	trap_sqlite3_prepare_v2(dbPtr, "WITH t AS (SELECT alias FROM mapaliases WHERE filename = ?) SELECT filename FROM mapaliases JOIN t ON t.alias = mapaliases.alias WHERE islive IS NOT NULL;", -1, &statement, 0);
 	sqlite3_bind_text(statement, 1, filename, -1, SQLITE_STATIC);
@@ -8046,6 +8131,36 @@ qboolean G_DBGetLiveMapNameForMapName(const char *filename, char *result, size_t
 
 	trap_sqlite3_finalize(statement);
 	return qfalse;
+}
+
+// gets the whitelisted version of a map: the map itself if it is whitelisted, otherwise another version with the same alias
+qboolean G_DBGetWhitelistedVersionOfMap(const char *filename, char *result, size_t resultSize) {
+	if (!VALIDSTRING(filename) || !result || !resultSize)
+		return qfalse;
+
+	sqlite3_stmt *statement;
+	trap_sqlite3_prepare_v2(dbPtr, "SELECT map FROM tierwhitelist WHERE map = ?1 OR map IN (SELECT filename FROM mapaliases WHERE alias = (SELECT alias FROM mapaliases WHERE filename = ?1)) ORDER BY map = ?1 DESC, map ASC LIMIT 1;", -1, &statement, 0);
+	sqlite3_bind_text(statement, 1, filename, -1, SQLITE_STATIC);
+	qboolean found = qfalse;
+	if (trap_sqlite3_step(statement) == SQLITE_ROW) {
+		Q_strncpyz(result, (const char *)sqlite3_column_text(statement, 0), resultSize);
+		found = qtrue;
+	}
+
+	trap_sqlite3_finalize(statement);
+	return found;
+}
+
+int G_DBNumWhitelistedVersionsOfAlias(const char *alias) {
+	sqlite3_stmt *statement;
+	trap_sqlite3_prepare_v2(dbPtr, "SELECT COUNT(*) FROM tierwhitelist JOIN mapaliases ON tierwhitelist.map = mapaliases.filename WHERE alias = ?1;", -1, &statement, 0);
+	sqlite3_bind_text(statement, 1, alias, -1, SQLITE_STATIC);
+	int num = 0;
+	if (trap_sqlite3_step(statement) == SQLITE_ROW)
+		num = sqlite3_column_int(statement, 0);
+
+	trap_sqlite3_finalize(statement);
+	return num;
 }
 
 extern qboolean canSpawnItemStartsolid;

@@ -1154,7 +1154,7 @@ void Svcmd_MapAlias_f(void) {
 		G_DBListMapAliases();
 	}
 	else if (!Q_stricmp(arg1, "add") || !Q_stricmp(arg1, "forceadd")) {
-		if (!arg2[0]) {
+		if (!arg2[0] || !arg3[0]) {
 			Com_Printf("Usage: mapalias add [filename] [alias] <optional 'live'>\n");
 			return;
 		}
@@ -1169,6 +1169,13 @@ void Svcmd_MapAlias_f(void) {
 			return;
 		}
 
+		char existingAlias[MAX_QPATH] = { 0 };
+		qboolean existingIsLive = qfalse;
+		if (G_DBGetAliasForMapName(arg2, existingAlias, sizeof(existingAlias), &existingIsLive)) {
+			Com_Printf("^5%s^7 already has the alias ^5%s^7. Use ^5mapalias live^7 to make it live, or ^5mapalias delete^7 to remove its alias first.\n", arg2, existingAlias);
+			return;
+		}
+
 		qboolean setLive = qfalse;
 		if (trap_Argc() >= 5) {
 			char buf[MAX_STRING_CHARS] = { 0 };
@@ -1177,10 +1184,14 @@ void Svcmd_MapAlias_f(void) {
 				setLive = qtrue;
 		}
 
-		if (G_DBSetMapAlias(arg2, arg3, setLive))
-			Com_Printf("Successfully added filename ^5%s^7 with alias ^5%s^7%s.\n", arg2, arg3, setLive ? " and set it to live" : "");
-		else
+		if (!G_DBSetMapAlias(arg2, arg3, setLive)) {
 			Com_Printf("Error adding filename ^5%s^7 with ^5%s^7%s!\n", arg2, arg3, setLive ? " and setting it to live" : "");
+			return;
+		}
+
+		Com_Printf("Successfully added filename ^5%s^7 with alias ^5%s^7%s.\n", arg2, arg3, setLive ? " and set it to live" : "");
+		if (G_DBNumWhitelistedVersionsOfAlias(arg3) > 1)
+			Com_Printf("^3Warning: more than one version of ^5%s^3 is whitelisted for tier lists, so it will appear multiple times. Use ^5tier remove^3 on all but one of them.^7\n", arg3);
 	}
 	else if (!Q_stricmp(arg1, "delete") || !Q_stricmp(arg1, "forcedelete")) {
 		if (!arg2[0]) {
@@ -1239,7 +1250,7 @@ void Svcmd_ListMaps_f(void) {
 			qboolean isLive = qfalse;
 			if (G_DBGetAliasForMapName(value, alias, sizeof(alias), &isLive)) {
 				Q_strncpyz(add->alias, alias, sizeof(add->alias));
-				Q_strncpyz(add->live, isLive ? "^2Yes" : "No", sizeof(add->live));
+				G_DBGetLiveStatusString(add->filename, isLive, add->live, sizeof(add->live));
 			}
 			else {
 				add->alias[0] = ' ';
@@ -1318,6 +1329,12 @@ void Svcmd_Tier_f(void) {
 			return;
 		}
 
+		char whitelistedVersion[MAX_QPATH] = { 0 };
+		if (G_DBGetWhitelistedVersionOfMap(mapFileName, whitelistedVersion, sizeof(whitelistedVersion)) && Q_stricmp(whitelistedVersion, mapFileName)) {
+			Com_Printf("Another version of %s^7 (^9%s^7) is already whitelisted, which covers all versions with the same alias.\n", arg2, whitelistedVersion);
+			return;
+		}
+
 		if (G_DBAddMapToTierWhitelist(mapFileName))
 			Com_Printf("Successfully added %s^7 (^9%s^7) to the whitelist.\n", arg2, mapFileName);
 		else
@@ -1334,6 +1351,16 @@ void Svcmd_Tier_f(void) {
 		char mapFileName[MAX_QPATH] = { 0 };
 		if (!GetMatchingMap(arg2, mapFileName, sizeof(mapFileName))) {
 			Com_Printf("Unable to find any map matching '%s^7'. If you still want to unwhitelist this map anyway, enter ^5tier forceremove [filename]^7. Be sure to use the actual map filename (e.g. ^5mp/ctf_kejim^7).\n", arg2);
+			return;
+		}
+
+		char whitelistedVersion[MAX_QPATH] = { 0 };
+		if (!G_DBGetWhitelistedVersionOfMap(mapFileName, whitelistedVersion, sizeof(whitelistedVersion))) {
+			Com_Printf("%s^7 (^9%s^7) is not whitelisted.\n", arg2, mapFileName);
+			return;
+		}
+		if (Q_stricmp(whitelistedVersion, mapFileName)) {
+			Com_Printf("%s^7 (^9%s^7) is not whitelisted itself; the whitelisted version is ^9%s^7. Remove that one instead.\n", arg2, mapFileName, whitelistedVersion);
 			return;
 		}
 
@@ -1392,6 +1419,11 @@ void Svcmd_Tier_f(void) {
 					if (found)
 						isWhitelisted = qtrue;
 				}
+
+				// other versions of a whitelisted map are covered by it
+				char whitelistedVersion[MAX_QPATH] = { 0 };
+				if (!isWhitelisted && G_DBGetWhitelistedVersionOfMap(value, whitelistedVersion, sizeof(whitelistedVersion)))
+					isWhitelisted = qtrue;
 
 				if (!isWhitelisted) {
 					char mapShortName[MAX_QPATH] = { 0 };
@@ -3041,7 +3073,12 @@ void Svcmd_MapMultiVote_f() {
 
 		// get the full name of the map
 		char *mapDisplayName = NULL;
-		const char *arenaInfo = G_GetArenaInfoByMap( mapname );
+		const char *arenaInfo = NULL;
+		char liveMapName[MAX_QPATH] = { 0 };
+		if (g_vote_printLiveVersionFullName.integer && G_DBGetLiveMapNameForMapName(mapname, liveMapName, sizeof(liveMapName)) && liveMapName[0])
+			arenaInfo = G_GetArenaInfoByMap(liveMapName);
+		if (!arenaInfo)
+			arenaInfo = G_GetArenaInfoByMap(mapname);
 
 		if ( arenaInfo ) {
 			mapDisplayName = Info_ValueForKey( arenaInfo, "longname" );
