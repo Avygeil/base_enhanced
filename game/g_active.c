@@ -252,7 +252,8 @@ void G_TimeShiftNPC(gentity_t *ent, int time, qboolean sentRewind, int sentTime,
 
 	aimPracticeMovementTrail_t *early = &var->trail[h], *late = &var->trail[i];
 
-	float frac = (float)(late->time - timeElapsed) / (float)(late->time - early->time);
+	// before the first point there is nothing to blend from; dividing by zero would make the position NaN
+	float frac = i > 0 ? (float)(late->time - timeElapsed) / (float)(late->time - early->time) : 1.0f;
 
 	VectorCopy(ent->r.currentOrigin, savedNpcTrails[ent - g_entities].currentOrigin);
 	VectorCopy(ent->r.mins, savedNpcTrails[ent - g_entities].mins);

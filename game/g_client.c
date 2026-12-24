@@ -547,7 +547,7 @@ qboolean SpotWouldTelefrag( gentity_t *spot ) {
 	for (i=0 ; i<num ; i++) {
 		hit = &g_entities[touch[i]];
 		//if ( hit->client && hit->client->ps.stats[STAT_HEALTH] > 0 ) {
-		if ( hit->client && !hit->client->sess.inRacemode) {
+		if ( hit->client && !hit->client->sess.inRacemode && !hit->isAimPracticePack) { // G_KillBox spares these too
 			return qtrue;
 		}
 

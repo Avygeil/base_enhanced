@@ -2064,7 +2064,8 @@ static qboolean MoveAimPracticeBot(pmove_t *pm, gentity_t *pmEnt, aimPracticePac
 
 	aimPracticeMovementTrail_t *early = &var->trail[h], *late = &var->trail[i];
 
-	float frac = (float)(late->time - timeElapsed) / (float)(late->time - early->time);
+	// before the first point there is nothing to blend from; dividing by zero would make the position NaN
+	float frac = i > 0 ? (float)(late->time - timeElapsed) / (float)(late->time - early->time) : 1.0f;
 
 	TimeShiftLerp(frac, late->currentOrigin, early->currentOrigin, pm->ps->origin);
 	TimeShiftLerp(frac, late->mins, early->mins, pm->mins);
