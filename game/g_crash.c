@@ -19,6 +19,9 @@
 #include <limits.h> 
 #include <ucontext.h>
 #include <signal.h>
+#ifdef __arm__
+#include <dlfcn.h>
+#endif
 #endif
 
 #ifdef _WIN32
@@ -186,6 +189,90 @@ inline unsigned int signal_backtrace(void ** array, unsigned int size, ucontext_
 
 	return ret;
 }
+
+#ifdef __arm__
+// read through a pipe, so a bad address fails instead of crashing again
+static qboolean Arm_ReadMemory(unsigned int address, void* out, size_t size) {
+	static int fds[2] = { -1, -1 };
+
+	if (fds[0] == -1 && pipe(fds) == -1)
+		return qfalse;
+	return write(fds[1], (void*)address, size) == (ssize_t)size && read(fds[0], out, size) == (ssize_t)size;
+}
+
+static void Arm_PrintAddress(FILE* output, const char* label, unsigned int address) {
+	Dl_info info;
+	unsigned int code = address & ~1u; // bit 0 only marks thumb code
+
+	if (!dladdr((void*)code, &info) || !info.dli_fname) {
+		fprintf(output, "%s0x%08X\n", label, address);
+		return;
+	}
+	fprintf(output, "%s%s(+0x%X)", label, info.dli_fname, code - (unsigned int)info.dli_fbase);
+	if (info.dli_sname)
+		fprintf(output, " %s+0x%X", info.dli_sname, code - ((unsigned int)info.dli_saddr & ~1u));
+	fprintf(output, " [0x%08X]\n", address);
+}
+
+// whether the instruction before this address is a call
+static qboolean Arm_IsReturnAddress(unsigned int address) {
+	Dl_info info;
+
+	if (address < 0x1000 || !dladdr((void*)address, &info))
+		return qfalse;
+
+	if (address & 1) { // thumb
+		unsigned short op[2];
+		if (!Arm_ReadMemory((address & ~1u) - 4, op, sizeof(op)))
+			return qfalse;
+		return (op[1] & 0xFF87) == 0x4780 || // blx reg
+			((op[0] & 0xF800) == 0xF000 && (op[1] & 0xC000) == 0xC000); // bl, blx
+	}
+	else {
+		unsigned int op;
+		if ((address & 3) || !Arm_ReadMemory(address - 4, &op, sizeof(op)))
+			return qfalse;
+		return (op & 0x0F000000) == 0x0B000000 || // bl
+			(op & 0x0FFFFFF0) == 0x012FFF30 || // blx reg
+			(op & 0xFE000000) == 0xFA000000; // blx
+	}
+}
+
+/*
+	backtrace() gives nothing here, so list the return addresses found on the stack, innermost first.
+	some can be leftovers of calls that already returned
+*/
+static void Arm_PrintCallStack(FILE* output, ucontext_t* context, int maxframes) {
+	const mcontext_t* m = &context->uc_mcontext;
+	unsigned int sp = m->arm_sp & ~3u;
+	int i, found = 0;
+
+	fprintf(output, "\n-----------------------------------\n");
+	fprintf(output, "           Register Dump           \n");
+	fprintf(output, "-----------------------------------\n");
+	fprintf(output, "R0: 0x%08lX, R1: 0x%08lX, R2: 0x%08lX, R3: 0x%08lX\n", m->arm_r0, m->arm_r1, m->arm_r2, m->arm_r3);
+	fprintf(output, "R4: 0x%08lX, R5: 0x%08lX, R6: 0x%08lX, R7: 0x%08lX\n", m->arm_r4, m->arm_r5, m->arm_r6, m->arm_r7);
+	fprintf(output, "R8: 0x%08lX, R9: 0x%08lX, R10: 0x%08lX, FP: 0x%08lX\n", m->arm_r8, m->arm_r9, m->arm_r10, m->arm_fp);
+	fprintf(output, "IP: 0x%08lX, SP: 0x%08lX, LR: 0x%08lX, PC: 0x%08lX\n", m->arm_ip, m->arm_sp, m->arm_lr, m->arm_pc);
+
+	fprintf(output, "\n-----------------------------------\n");
+	fprintf(output, "          Call Stack Trace           \n");
+	fprintf(output, "-----------------------------------\n");
+	Arm_PrintAddress(output, "PC: ", m->arm_pc);
+	Arm_PrintAddress(output, "LR: ", m->arm_lr);
+	fflush(output);
+
+	for (i = 0; i < 16384 && found < maxframes; i++) {
+		unsigned int word;
+		if (!Arm_ReadMemory(sp + i * 4, &word, sizeof(word)))
+			break;
+		if (Arm_IsReturnAddress(word)) {
+			Arm_PrintAddress(output, "", word);
+			found++;
+		}
+	}
+}
+#endif
 
 void Linux_PrintCallStack(FILE* output, ucontext_t* context, int maxframes){
 	int i;
@@ -459,7 +546,11 @@ void Linux_Handler (int signo, siginfo_t * siginfo, void *context)
 		ucontext->uc_mcontext.gregs[REG_ESP] ); 
 #endif
 
+#ifdef __arm__
+	Arm_PrintCallStack(CrashLogFile, context, 60);
+#else
 	Linux_PrintCallStack(CrashLogFile, context, 100);
+#endif
 
 	// print JKA Info
 	PrintJKAInfo(CrashLogFile);

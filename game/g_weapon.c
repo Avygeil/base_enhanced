@@ -3585,6 +3585,7 @@ LASER TRAP / TRIP MINE
 
 void laserTrapThink(gentity_t *ent);
 void proxMineThink(gentity_t *ent);
+void laserTrapDelayedExplode( gentity_t *self, gentity_t *inflictor, gentity_t *attacker, int damage, int meansOfDeath );
 void laserTrapExplode( gentity_t *self )
 {
 	vec3_t v;
@@ -3625,6 +3626,7 @@ void laserTrapExplode( gentity_t *self )
 	if (meme) {
 		self->takedamage = qtrue;
 		self->health = 10000;
+		self->die = laserTrapDelayedExplode; // unset on a golan ball, or a mine that never stuck
 		if (self->count)
 			self->think = laserTrapThink;
 		else
