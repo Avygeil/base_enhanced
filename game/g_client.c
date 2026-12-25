@@ -3089,6 +3089,10 @@ char *ClientConnect( int clientNum, qboolean firstTime, qboolean isBot ) {
 	// *CHANGE 8b* added clientNum to persistant data
 	client->pers.clientNum = clientNum;
 
+	if ( firstTime ) {
+		G_Seamless_Forget( clientNum );
+	}
+
 	// read or initialize the session data
 	if ( firstTime || level.newSession ) 
     {
@@ -3483,8 +3487,21 @@ void AutoLinkAccount(gclient_t *client, const char *sex, const char *guid) {
 	}
 }
 
+// after a map change the reminders come a little later, or they are what gives it away
+#define REMINDERS_DELAY		5000
+
+static qboolean remindersSent[MAX_CLIENTS];
+static int remindersDue[MAX_CLIENTS];
+
+qboolean G_RemindersWait(int clientNum) {
+	return !!(G_Seamless_CameAlong(clientNum) && !remindersSent[clientNum]);
+}
+
 void TellPlayerToRateMap(gclient_t *client) {
 	if (!g_vote_tierlist_reminders.integer)
+		return;
+
+	if (G_RemindersWait(client - level.clients))
 		return;
 
 	int clientNum = client - level.clients;
@@ -3509,6 +3526,9 @@ void TellPlayerToSetPositions(gclient_t *client) {
 	if (!g_vote_teamgen_remindToSetPositions.integer)
 		return;
 
+	if (G_RemindersWait(client - level.clients))
+		return;
+
 	int clientNum = client - level.clients;
 	static qboolean toldToSet[MAX_CLIENTS] = { qfalse };
 
@@ -3521,6 +3541,20 @@ void TellPlayerToSetPositions(gclient_t *client) {
 			PrintIngame(clientNum, "You have not set your position preferences. Enter ^5pos^7 in the console to specify which position(s) you want to play.\n");
 			toldToSet[clientNum] = qtrue;
 		}
+	}
+}
+
+void G_SendWaitingReminders(void) {
+	for (int i = 0; i < level.maxclients; i++) {
+		gclient_t *client = &level.clients[i];
+
+		if (client->pers.connected != CON_CONNECTED || level.time < remindersDue[i] || !G_RemindersWait(i))
+			continue;
+
+		remindersSent[i] = qtrue;
+		TellPlayerToRateMap(client);
+		TellPlayerToSetPositions(client);
+		TeamGen_SendPositionReminder(&g_entities[i]);
 	}
 }
 
@@ -3645,11 +3679,14 @@ void ClientBegin( int clientNum, qboolean allowTeamReset ) {
 	if ((ent->r.svFlags & SVF_BOT) && !client->stats)
 		InitClientStats(client);
 
+	if (!remindersDue[clientNum])
+		remindersDue[clientNum] = level.time + REMINDERS_DELAY;
 	TellPlayerToRateMap(client);
 	TellPlayerToSetPositions(client);
 
 	client->pers.connected = CON_CONNECTED;
 	client->pers.enterTime = level.time;
+	client->sess.lastSpectatorClient = -1;	// send the force timers of whoever he follows
 	client->pers.teamState.state = TEAM_BEGIN;
 	if (client->stats)
 		client->stats->accuracy_hits = client->stats->accuracy_shots = 0;
@@ -3720,6 +3757,7 @@ void ClientBegin( int clientNum, qboolean allowTeamReset ) {
 		if (g_gametype.integer == GT_SIEGE && (!gSiegeRoundBegun || gSiegeRoundEnded))
 		{
 			SetTeamQuick(ent, TEAM_SPECTATOR, qfalse);
+			G_Seamless_DropMove(clientNum);
 		}
         
 		if ((ent->r.svFlags & SVF_BOT) &&
@@ -3786,10 +3824,12 @@ void ClientBegin( int clientNum, qboolean allowTeamReset ) {
 	}
 
 	if ( client->sess.sessionTeam != TEAM_SPECTATOR && !g_inMigrateImport ) {
-		// send event
-		tent = G_TempEntity( ent->client->ps.origin, EV_PLAYER_TELEPORT_IN );
-		tent->s.clientNum = ent->s.clientNum;
-		G_ApplyRaceBroadcastsToEvent( ent, tent );
+		if ( !G_Seamless_Restore( ent ) ) {
+			// send event
+			tent = G_TempEntity( ent->client->ps.origin, EV_PLAYER_TELEPORT_IN );
+			tent->s.clientNum = ent->s.clientNum;
+			G_ApplyRaceBroadcastsToEvent( ent, tent );
+		}
 
 		if ( /*g_gametype.integer != GT_DUEL ||*/ g_gametype.integer == GT_POWERDUEL ) {
 			trap_SendServerCommand( -1, va("print \"%s%s" S_COLOR_WHITE " %s\n\"", NM_SerializeUIntToColor(client - level.clients), client->pers.netname, G_GetStringEdString("MP_SVGAME", "PLENTER")) );
@@ -3807,6 +3847,8 @@ void ClientBegin( int clientNum, qboolean allowTeamReset ) {
 	}
 
 	TeamGen_RemindPosition(ent);
+
+	G_Seamless_Follow();
 
 	G_LogPrintf( "ClientBegin: %i (%s)\n", clientNum, ent->client->pers.netname );
 

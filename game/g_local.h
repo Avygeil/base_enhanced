@@ -1614,6 +1614,9 @@ void ShowSubBalance(void);
 qboolean TeamGenerator_PlayerIsPermaBarredButTemporarilyForcedPickable(gentity_t *ent);
 void TeamGen_ClearRemindPositions(qboolean refreshClientinfo);
 void TeamGen_RemindPosition(gentity_t *ent);
+void TeamGen_SendPositionReminder(gentity_t *ent);
+qboolean G_RemindersWait(int clientNum);
+void G_SendWaitingReminders(void);
 void TeamGen_AnnounceBreak(void);
 void TeamGen_DoAutoRestart(void);
 void TeamGenerator_MatchComplete(void);
@@ -3975,12 +3978,25 @@ extern vmCvar_t		g_specInfo;
 extern vmCvar_t		g_specInfoEncrypted;
 extern vmCvar_t		g_multiSpec;
 
+// g_seamless.c
+void		G_Seamless_Save( void );
+void		G_Seamless_Load( void );
+void		G_Seamless_Forget( int clientNum );
+void		G_Seamless_Follow( void );
+qboolean	G_Seamless_Restore( gentity_t *ent );
+qboolean	G_Seamless_CameAlong( int clientNum );
+qboolean	G_Seamless_PlaysOn( int clientNum );
+void		G_Seamless_DropMove( int clientNum );
+void G_Seamless_ForgetMultiSpec( int clientNum );
+
 // g_multispec.c
 void		G_MultiSpec_Init( void );
 void		G_MultiSpec_Cmd( gentity_t *ent );
 qboolean	G_MultiSpec_Active( gentity_t *ent );
 qboolean	G_MultiSpec_Forced( const gentity_t *ent );
 void		G_MultiSpec_Stop( gentity_t *ent, qboolean resumeFollow );
+qboolean	G_MultiSpec_Save( int clientNum, int target[2], qboolean automatic[2] );
+void		G_MultiSpec_Resume( gentity_t *ent, const int target[2], const qboolean automatic[2] );
 void		G_MultiSpec_Buttons( gentity_t *ent, int buttons, int oldbuttons );
 void		G_MultiSpec_EndFrame( gentity_t *ent );
 void		G_MultiSpec_ClientGone( int clientNum );

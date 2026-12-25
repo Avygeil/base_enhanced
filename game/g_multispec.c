@@ -57,6 +57,7 @@ typedef struct {
 
 static multiSpec_t ms[MAX_CLIENTS];
 static int msGave[MAX_CLIENTS][2];		// level.time until which a client's team heal / team energize notice shows
+static unsigned	msCutOff;				// bit per client: ended by this level's intermission
 static int		msFallStamp[MAX_CLIENTS];	// the fallingToDeath whose start msFallOrigin holds, 0 = none
 static vec3_t	msFallOrigin[MAX_CLIENTS];
 
@@ -70,6 +71,7 @@ void G_MultiSpec_Init( void ) {
 	memset( msGave, 0, sizeof( msGave ) );
 	memset( msFallStamp, 0, sizeof( msFallStamp ) );
 	msAutoTime = -1;
+	msCutOff = 0;
 }
 
 // where a client's fall to death began: its origin the first frame the fall shows. qfalse = not falling
@@ -340,6 +342,9 @@ void G_MultiSpec_Stop( gentity_t *ent, qboolean resumeFollow ) {
 		return;
 	}
 	m->on = qfalse;
+	if ( level.intermissiontime ) {
+		msCutOff |= 1u << ( ent - g_entities );
+	}
 	m->pressTime[0] = m->pressTime[1] = 0;
 	MS_ParkViews( m );
 	if ( resumeFollow && ent->client && ent->client->sess.sessionTeam == TEAM_SPECTATOR
@@ -353,13 +358,21 @@ void G_MultiSpec_Stop( gentity_t *ent, qboolean resumeFollow ) {
 static void MS_PlacePending( multiSpec_t *m ) {
 	int i;
 
+	if ( g_gametype.integer < GT_TEAM && m->pending[0] >= 0 && m->pending[1] >= 0
+		&& m->pending[0] == m->target[1] && m->pending[1] == m->target[0] ) {
+		// both are shown, in each other's half
+		m->target[0] = m->pending[0];
+		m->target[1] = m->pending[1];
+		m->pending[0] = m->pending[1] = -1;
+	}
 	for ( i = 0; i < MS_HALVES; i++ ) {
 		const int c = m->pending[i];
 
 		if ( c < 0 ) {
 			continue;
 		}
-		if ( level.time > m->pendingUntil || c >= level.maxclients || level.clients[c].pers.connected != CON_CONNECTED ) {
+		if ( level.time > m->pendingUntil || c >= level.maxclients || level.clients[c].pers.connected == CON_DISCONNECTED
+			|| ( MS_AutoAvailable() && level.clients[c].pers.connected != CON_CONNECTED ) ) {
 			m->pending[i] = -1;
 			continue;
 		}
@@ -481,6 +494,43 @@ static void MS_Start( gentity_t *ent, const int *resume, qboolean quiet ) {
 	m->on = qtrue;
 }
 
+// what a client watches, or watched until the intermission. qfalse = no multi spec
+qboolean G_MultiSpec_Save( int clientNum, int target[2], qboolean automatic[2] ) {
+	const multiSpec_t	*m = &ms[clientNum];
+	int					i;
+
+	if ( !m->on && !( msCutOff & ( 1u << clientNum ) ) ) {
+		return qfalse;
+	}
+	for ( i = 0; i < MS_HALVES; i++ ) {
+		target[i] = m->pending[i] >= 0 ? m->pending[i] : m->target[i];
+		automatic[i] = (qboolean)( m->autoFlag[i] && m->pending[i] < 0 );
+	}
+	return qtrue;
+}
+
+/*
+	in a new map: a half gets its player back if that one is already in. otherwise it stays on auto, or
+	without auto shows somebody else until he is in
+*/
+void G_MultiSpec_Resume( gentity_t *ent, const int target[2], const qboolean automatic[2] ) {
+	multiSpec_t	*m = &ms[ent - g_entities];
+	int			i;
+
+	if ( !g_multiSpec.integer || m->on ) {
+		return;
+	}
+	MS_Start( ent, MS_AutoAvailable() ? NULL : target, qtrue );
+	if ( m->on && MS_AutoAvailable() ) {
+		for ( i = 0; i < MS_HALVES; i++ ) {
+			if ( !automatic[i] && MS_OnTeam( target[i] ) ) {
+				m->target[i] = target[i];
+				m->autoFlag[i] = qfalse;
+			}
+		}
+	}
+}
+
 void G_MultiSpec_Cycle( gentity_t *ent, int half, int dir ) {
 	multiSpec_t	*m = &ms[ent - g_entities];
 	int			next;
@@ -489,6 +539,7 @@ void G_MultiSpec_Cycle( gentity_t *ent, int half, int dir ) {
 	if ( !m->on || half < 0 || half >= MS_HALVES ) {
 		return;
 	}
+	m->pending[half] = -1;		// his own choice counts
 	if ( !MS_AutoAvailable() ) {
 		next = MS_NextTarget( m, half, m->target[half], dir, qfalse, NULL );
 		if ( next >= 0 ) {
@@ -548,6 +599,7 @@ void G_MultiSpec_Cmd( gentity_t *ent ) {
 			MS_Start( ent, NULL, qfalse );
 		}
 	} else if ( !Q_stricmp( arg, "off" ) ) {
+		G_Seamless_ForgetMultiSpec( ent - g_entities );
 		G_MultiSpec_Stop( ent, qtrue );
 	} else if ( !Q_stricmp( arg, "auto" ) ) {
 		multiSpec_t *m = &ms[ent - g_entities];
@@ -555,9 +607,11 @@ void G_MultiSpec_Cmd( gentity_t *ent ) {
 		if ( m->on && MS_AutoAvailable() ) {
 			if ( Q_stricmp( arg2, "right" ) ) {
 				m->autoFlag[0] = qtrue;
+				m->pending[0] = -1;
 			}
 			if ( Q_stricmp( arg2, "left" ) ) {
 				m->autoFlag[1] = qtrue;
+				m->pending[1] = -1;
 			}
 		}
 	} else if ( !Q_stricmp( arg, "left" ) ) {
@@ -945,10 +999,24 @@ void G_MultiSpec_EndFrame( gentity_t *ent ) {
 }
 
 void G_MultiSpec_ClientGone( int clientNum ) {
+	int i, half;
+
 	if ( clientNum >= 0 && clientNum < MAX_CLIENTS ) {
+		// whoever gets the slot next is somebody else
+		for ( i = 0; i < MAX_CLIENTS; i++ ) {
+			for ( half = 0; half < MS_HALVES; half++ ) {
+				if ( ms[i].pending[half] == clientNum ) {
+					ms[i].pending[half] = -1;
+				}
+				if ( !ms[i].on && ms[i].target[half] == clientNum ) {
+					ms[i].target[half] = -1;
+				}
+			}
+		}
 		MS_FreeViews( &ms[clientNum] );
 		memset( &ms[clientNum], 0, sizeof( ms[clientNum] ) );
 		msGave[clientNum][0] = msGave[clientNum][1] = 0;
+		msCutOff &= ~( 1u << clientNum );
 		msFallStamp[clientNum] = 0;
 	}
 }

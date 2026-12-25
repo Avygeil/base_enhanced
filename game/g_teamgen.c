@@ -12862,12 +12862,12 @@ void TeamGen_ClearRemindPositions(qboolean refreshClientinfo) {
 	}
 }
 
-// sets people's scores again if they change maps
-void TeamGen_RemindPosition(gentity_t *ent) {
-	if (!g_vote_teamgen_remindPositions.integer)
-		return;
+static qboolean ShouldRemindPosition(gentity_t *ent) {
+	return !!(g_vote_teamgen_remindPositions.integer && ent && ent->client && ent->client->sess.remindPositionOnMapChange.valid && !IsRacerOrSpectator(ent));
+}
 
-	if (!ent || !ent->client || !ent->client->sess.remindPositionOnMapChange.valid || IsRacerOrSpectator(ent))
+void TeamGen_SendPositionReminder(gentity_t *ent) {
+	if (!ShouldRemindPosition(ent))
 		return;
 
 	const char *posStr = va("Your position: %s", NameForPos(ent->client->sess.remindPositionOnMapChange.pos));
@@ -12889,6 +12889,16 @@ void TeamGen_RemindPosition(gentity_t *ent) {
 				TeamGenerator_QueueServerMessageInChat(ent - g_entities, posStr);
 		}
 	}
+
+}
+
+// sets people's scores again if they change maps
+void TeamGen_RemindPosition(gentity_t *ent) {
+	if (!ShouldRemindPosition(ent))
+		return;
+
+	if (!G_RemindersWait(ent - g_entities))
+		TeamGen_SendPositionReminder(ent);
 
 	// set score if not restarted
 	if (!level.wasRestarted)

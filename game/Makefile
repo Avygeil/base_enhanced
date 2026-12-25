@@ -65,7 +65,8 @@ FILES =     ai_main.o               ai_util.o               ai_wpnav.o          
 			g_multispec.o \
 			g_specbatch.o \
 			g_ticktest.o \
-			g_migrate.o
+			g_migrate.o \
+			g_seamless.o
 			
 
 # "make"
