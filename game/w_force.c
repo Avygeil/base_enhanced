@@ -3195,6 +3195,14 @@ void ForceLightningDamage( gentity_t *self, gentity_t *traceEnt, vec3_t dir, vec
 	}
 }
 
+// reach of reworked lightning at a force level, from g_lightningReworkRange "<level 1> <level 2> <level 3>"
+int G_LightningReworkRange( int forceLevel )
+{
+	int range[3] = { 300, 500, 700 };
+	sscanf( g_lightningReworkRange.string, "%d%*[ ,]%d%*[ ,]%d", &range[0], &range[1], &range[2] );
+	return Com_Clampi( 1, 2048, range[Com_Clampi( 1, 3, forceLevel ) - 1] );
+}
+
 void ForceShootLightning( gentity_t *self )
 {
 	trace_t	tr;
@@ -3324,12 +3332,8 @@ void ForceShootLightning( gentity_t *self )
 		int range;
 		if (!g_lightningRework.integer)
 			range = 2048;
-		else if (self->client->ps.fd.forcePowerLevel[FP_LIGHTNING] >= 3)
-			range = 700;
-		else if (self->client->ps.fd.forcePowerLevel[FP_LIGHTNING] == 2)
-			range = 500;
 		else
-			range = 300;
+			range = G_LightningReworkRange(self->client->ps.fd.forcePowerLevel[FP_LIGHTNING]);
 		VectorMA( start, range, forward, end );
 		
 		qboolean compensate = self->client->sess.unlagged;

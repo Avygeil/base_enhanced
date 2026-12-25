@@ -3225,12 +3225,12 @@ void G_BroadcastServerFeatureList( int clientNum ) {
 			va("%s regions \"Lists available server regions\"", commandListCmd) : commandListCmd);
 
 	static qboolean didGlobal = qfalse;
-	if (didGlobal)
+	if (didGlobal && clientNum != -1)
 		return;
 
 	didGlobal = qtrue;
 
-	static char featureListConfigString[MAX_TOKEN_CHARS] =
+	char featureListConfigString[MAX_TOKEN_CHARS] =
 		"sfl "
 		"oid "
 		"fqs "
@@ -3269,9 +3269,6 @@ void G_BroadcastServerFeatureList( int clientNum ) {
 	if (g_unlagged.integer)
 		Q_strcat(featureListConfigString, sizeof(featureListConfigString), "unlg ");
 
-	if (g_smoothClientsAnchor.integer)
-		Q_strcat(featureListConfigString, sizeof(featureListConfigString), "tkx1 ");
-
 	if (g_teamOverlayForceAlignment.integer && g_gametype.integer != GT_SIEGE)
 		Q_strcat(featureListConfigString, sizeof(featureListConfigString), "tola ");
 
@@ -3296,9 +3293,6 @@ void G_BroadcastServerFeatureList( int clientNum ) {
 	if (g_fixSniperSwitch.integer)
 		Q_strcat(featureListConfigString, sizeof(featureListConfigString), "fss ");
 
-	if (d_bowcasterRework_enable.integer)
-		Q_strcat(featureListConfigString, sizeof(featureListConfigString), "bwr ");
-
 	if (g_fixWallgrab.integer)
 		Q_strcat(featureListConfigString, sizeof(featureListConfigString), "fwg ");
 
@@ -3310,8 +3304,14 @@ void G_BroadcastServerFeatureList( int clientNum ) {
 	if (g_fixReconnectCorpses.integer)
 		Q_strcat(featureListConfigString, sizeof(featureListConfigString), "frc ");
 
-	if (g_lightningRework.integer)
-		Q_strcat(featureListConfigString, sizeof(featureListConfigString), "lrw ");
+	if (g_lightningRework.integer) {
+		// clients assume 300/500/700 unless told otherwise (in hex)
+		const int range[3] = { G_LightningReworkRange(1), G_LightningReworkRange(2), G_LightningReworkRange(3) };
+		if (range[0] != 300 || range[1] != 500 || range[2] != 700)
+			Q_strcat(featureListConfigString, sizeof(featureListConfigString), va("lrw=%X,%X,%X ", range[0], range[1], range[2]));
+		else
+			Q_strcat(featureListConfigString, sizeof(featureListConfigString), "lrw ");
+	}
 
 	if (g_fixDemp.integer)
 		Q_strcat(featureListConfigString, sizeof(featureListConfigString), "fxdm ");

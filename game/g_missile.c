@@ -227,21 +227,8 @@ void G_BounceMissile( gentity_t *ent, trace_t *trace ) {
 		hitTime = level.time; // a trace that starts solid gives the frame start, which can precede a trajectory restarted this frame
 	BG_EvaluateTrajectoryDelta( &ent->s.pos, hitTime, velocity );
 
-	if (ent->s.weapon == WP_BOWCASTER && d_bowcasterRework_backwardsBounce.integer) {
-		VectorScale(velocity, -1, velocity);
-
-		if (d_bowcasterRework_backwardsBounceSpread.value) {
-			velocity[0] += ((rand() % 2 == 0 ? -1 : 1) * d_bowcasterRework_backwardsBounceSpread.value * ((float)rand() / (float)(RAND_MAX)));
-			velocity[1] += ((rand() % 2 == 0 ? -1 : 1) * d_bowcasterRework_backwardsBounceSpread.value * ((float)rand() / (float)(RAND_MAX)));
-			velocity[2] += ((rand() % 2 == 0 ? -1 : 1) * d_bowcasterRework_backwardsBounceSpread.value * ((float)rand() / (float)(RAND_MAX)));
-		}
-
-		VectorCopy(velocity, ent->s.pos.trDelta);
-	}
-	else {
-		dot = DotProduct(velocity, trace->plane.normal);
-		VectorMA(velocity, -2 * dot, trace->plane.normal, ent->s.pos.trDelta);
-	}
+	dot = DotProduct(velocity, trace->plane.normal);
+	VectorMA(velocity, -2 * dot, trace->plane.normal, ent->s.pos.trDelta);
 
 	if ( ent->flags & FL_BOUNCE_SHRAPNEL ) 
 	{
@@ -808,17 +795,8 @@ void G_MissileImpact( gentity_t *ent, trace_t *trace ) {
 			}
 		}
 
-		if (ent->s.weapon == WP_BOWCASTER && d_bowcasterRework_knockbackSaberPierce.value) {
-			vec3_t velocity;
-			BG_EvaluateTrajectoryDelta(&ent->s.pos, level.time, velocity);
-			if (VectorLength(velocity) == 0) {
-				velocity[2] = 1;	// stepped on a grenade
-			}
-			G_Damage(other, ent, &g_entities[ent->r.ownerNum], velocity, /*ent->s.origin*/ent->r.currentOrigin, ent->damage * d_bowcasterRework_knockbackSaberPierce.value, DAMAGE_KNOCKBACK_ONLY, ent->methodOfDeath);
-		}
-
 		AngleVectors(other->client->ps.viewangles, fwd, NULL, NULL);
-		if (otherDefLevel == FORCE_LEVEL_1 || (ent->s.weapon == WP_BOWCASTER && d_bowcasterRework_enable.integer))
+		if (otherDefLevel == FORCE_LEVEL_1)
 		{
 			//if def is only level 1, instead of deflecting the shot it should just die here
 		}
@@ -831,23 +809,10 @@ void G_MissileImpact( gentity_t *ent, trace_t *trace ) {
 			G_ReflectMissile(other, ent, fwd, g_randomConeReflection.integer & CONE_REFLECT_SDEF);
 		}
 		
-		int blockTimeBefore = other->client->ps.saberBlockTime;
 		other->client->ps.saberBlockTime = SaberBlockDebounce(other, 350 - (otherDefLevel*100));
 
 		//For jedi AI
 		other->client->ps.saberEventFlags |= SEF_DEFLECTED;
-
-		if (ent->s.weapon == WP_BOWCASTER && d_bowcasterRework_enable.integer) {
-			if (otherDefLevel == FORCE_LEVEL_3) {
-				if (d_bowcasterRework_softSaberPierce.integer) {
-					other->client->ps.saberBlockTime = blockTimeBefore; // carry from the previous debounce, not the one just set
-					other->client->ps.saberBlockTime = SaberBlockDebounce(other, 150);
-				}
-				else
-					other->client->ps.saberBlockTime = 0; //^_^
-			}
-			goto killProj;
-		}
 
 		if (otherDefLevel == FORCE_LEVEL_3)
 		{

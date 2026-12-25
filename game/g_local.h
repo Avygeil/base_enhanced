@@ -3185,6 +3185,7 @@ qboolean SpotWouldTelefrag( gentity_t *spot );
 void NormalizeName(const char *in, char *out, int outSize, int colorlessSize);
 #ifdef NEWMOD_SUPPORT
 void G_BroadcastServerFeatureList(int clientNum);
+int G_LightningReworkRange(int forceLevel);
 void G_UpdateCustomVotesConfigstring(void);
 #endif
 const char *G_RegionFriendlyName(const char *code);
@@ -3875,23 +3876,6 @@ extern	vmCvar_t	pmove_float;
 
 extern	vmCvar_t	g_flechetteSpread;
 
-extern vmCvar_t	d_bowcasterRework_enable;
-extern vmCvar_t	d_bowcasterRework_primaryBoltDamage;
-extern vmCvar_t	d_bowcasterRework_altBoltDamage;
-extern vmCvar_t	d_bowcasterRework_velocityAdd;
-extern vmCvar_t	d_bowcasterRework_spreadMultiplier;
-extern vmCvar_t	d_bowcasterRework_playerVelocityFactor;
-extern vmCvar_t	d_bowcasterRework_softSaberPierce;
-extern vmCvar_t	d_bowcasterRework_secondRing;
-extern vmCvar_t	d_bowcasterRework_secondRingSpreadMultiplier;
-extern vmCvar_t	d_bowcasterRework_primaryNumBolts;
-extern vmCvar_t	d_bowcasterRework_secondRingNumBolts;
-extern vmCvar_t	d_bowcasterRework_primaryBounces;
-extern vmCvar_t	d_bowcasterRework_backwardsBounce;
-extern vmCvar_t	d_bowcasterRework_backwardsBounceSpread;
-extern vmCvar_t	d_bowcasterRework_knockbackSaberPierce;
-extern vmCvar_t	d_bowcasterRework_knockbackMultiplier;
-
 extern vmCvar_t		g_defaultMapFFA;
 extern vmCvar_t		g_defaultMapDuel;
 extern vmCvar_t		g_defaultMapSiege;
@@ -4303,6 +4287,7 @@ extern vmCvar_t		g_gripRefreshRate;
 extern vmCvar_t		g_gripAbsorbFix;
 extern vmCvar_t		g_protect3DamageReduction;
 extern vmCvar_t		g_lightningRework;
+extern vmCvar_t		g_lightningReworkRange;
 extern vmCvar_t		g_fixPushPullLOS;
 extern vmCvar_t		d_debugPushPullLOS;
 

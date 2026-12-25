@@ -281,23 +281,6 @@ vmCvar_t	pmove_float;
 
 vmCvar_t	g_flechetteSpread;
 
-vmCvar_t	d_bowcasterRework_enable;
-vmCvar_t	d_bowcasterRework_primaryBoltDamage;
-vmCvar_t	d_bowcasterRework_altBoltDamage;
-vmCvar_t	d_bowcasterRework_velocityAdd;
-vmCvar_t	d_bowcasterRework_spreadMultiplier;
-vmCvar_t	d_bowcasterRework_playerVelocityFactor;
-vmCvar_t	d_bowcasterRework_softSaberPierce;
-vmCvar_t	d_bowcasterRework_secondRing;
-vmCvar_t	d_bowcasterRework_secondRingSpreadMultiplier;
-vmCvar_t	d_bowcasterRework_primaryNumBolts;
-vmCvar_t	d_bowcasterRework_secondRingNumBolts;
-vmCvar_t	d_bowcasterRework_primaryBounces;
-vmCvar_t	d_bowcasterRework_backwardsBounce;
-vmCvar_t	d_bowcasterRework_backwardsBounceSpread;
-vmCvar_t	d_bowcasterRework_knockbackSaberPierce;
-vmCvar_t	d_bowcasterRework_knockbackMultiplier;
-
 vmCvar_t	g_defaultMapFFA;
 vmCvar_t	g_defaultMapDuel;
 vmCvar_t	g_defaultMapSiege;
@@ -668,6 +651,7 @@ vmCvar_t	g_gripRefreshRate;
 vmCvar_t	g_gripAbsorbFix;
 vmCvar_t	g_protect3DamageReduction;
 vmCvar_t	g_lightningRework;
+vmCvar_t	g_lightningReworkRange;
 vmCvar_t	g_fixPushPullLOS;
 vmCvar_t	d_debugPushPullLOS;
 
@@ -953,23 +937,6 @@ static cvarTable_t		gameCvarTable[] = {
 	{ &pmove_float, "pmove_float", "1", CVAR_SYSTEMINFO | CVAR_ARCHIVE, 0, qtrue },
 
 	{ &g_flechetteSpread, "g_flechetteSpread", "0", CVAR_ARCHIVE, 0, qtrue },
-
-	{ &d_bowcasterRework_enable, "d_bowcasterRework_enable", "0", CVAR_ARCHIVE | CVAR_LATCH, 0, qtrue },
-	{ &d_bowcasterRework_primaryBoltDamage, "d_bowcasterRework_primaryBoltDamage", "10", CVAR_ARCHIVE, 0, qtrue },
-	{ &d_bowcasterRework_altBoltDamage, "d_bowcasterRework_altBoltDamage", "15", CVAR_ARCHIVE, 0, qtrue },
-	{ &d_bowcasterRework_velocityAdd, "d_bowcasterRework_velocityAdd", "650", CVAR_ARCHIVE, 0, qtrue },
-	{ &d_bowcasterRework_spreadMultiplier, "d_bowcasterRework_spreadMultiplier", "2.0", CVAR_ARCHIVE, 0, qtrue },
-	{ &d_bowcasterRework_playerVelocityFactor, "d_bowcasterRework_playerVelocityFactor", "1", CVAR_ARCHIVE, 0, qtrue },
-	{ &d_bowcasterRework_softSaberPierce, "d_bowcasterRework_softSaberPierce", "0", CVAR_ARCHIVE, 0, qtrue },
-	{ &d_bowcasterRework_secondRing, "d_bowcasterRework_secondRing", "0", CVAR_ARCHIVE, 0, qtrue },
-	{ &d_bowcasterRework_secondRingSpreadMultiplier, "d_bowcasterRework_secondRingSpreadMultiplier", "4.0", CVAR_ARCHIVE, 0, qtrue },
-	{ &d_bowcasterRework_primaryNumBolts, "d_bowcasterRework_primaryNumBolts", "5", CVAR_ARCHIVE, 0, qtrue },
-	{ &d_bowcasterRework_secondRingNumBolts, "d_bowcasterRework_secondRingNumBolts", "5", CVAR_ARCHIVE, 0, qtrue },
-	{ &d_bowcasterRework_primaryBounces, "d_bowcasterRework_primaryBounces", "0", CVAR_ARCHIVE, 0, qtrue },
-	{ &d_bowcasterRework_backwardsBounce, "d_bowcasterRework_backwardsBounce", "0", CVAR_ARCHIVE, 0, qtrue },
-	{ &d_bowcasterRework_backwardsBounceSpread, "d_bowcasterRework_backwardsBounceSpread", "100", CVAR_ARCHIVE, 0, qtrue },
-	{ &d_bowcasterRework_knockbackSaberPierce, "d_bowcasterRework_knockbackSaberPierce", "0", CVAR_ARCHIVE, 0, qtrue },
-	{ &d_bowcasterRework_knockbackMultiplier, "d_bowcasterRework_knockbackMultiplier", "1", CVAR_ARCHIVE, 0, qtrue },
 
 	{ &g_defaultMapFFA, "g_defaultMapFFA", "", CVAR_ARCHIVE, 0, qtrue },
 	{ &g_defaultMapDuel, "g_defaultMapDuel", "", CVAR_ARCHIVE, 0, qtrue },
@@ -1369,6 +1336,7 @@ static cvarTable_t		gameCvarTable[] = {
 	{ &g_gripAbsorbFix, "g_gripAbsorbFix", "0", CVAR_ARCHIVE, 0, qtrue },
 	{ &g_protect3DamageReduction, "g_protect3DamageReduction", "0.80", CVAR_ARCHIVE, 0, qtrue },
 	{ &g_lightningRework, "g_lightningRework", "0", CVAR_ARCHIVE | CVAR_LATCH, 0, qtrue },
+	{ &g_lightningReworkRange, "g_lightningReworkRange", "300 500 700", CVAR_ARCHIVE, 0, qtrue },
 
 	{ &g_mindTrickBuff, "g_mindTrickBuff", "0", CVAR_ARCHIVE, 0, qtrue },
 	{ &g_gripRework, "g_gripRework", "0", CVAR_ARCHIVE | CVAR_LATCH, 0, qtrue },
@@ -1921,6 +1889,7 @@ void G_UpdateCvars( void ) {
 	int			i;
 	cvarTable_t	*cv;
 	qboolean remapped = qfalse;
+	qboolean featuresChanged = qfalse;
 
 	for ( i = 0, cv = gameCvarTable ; i < gameCvarTableSize ; i++, cv++ ) {
 		if ( cv->vmCvar ) {
@@ -1934,6 +1903,9 @@ void G_UpdateCvars( void ) {
 						cv->cvarName, cv->vmCvar->string ) );
 				}
 
+				if (cv->vmCvar == &g_lightningReworkRange)
+					featuresChanged = qtrue;
+
 				if (cv->teamShader) {
 					remapped = qtrue;
 				}				
@@ -1944,6 +1916,11 @@ void G_UpdateCvars( void ) {
 	if (remapped) {
 		G_RemapTeamShaders();
 	}
+
+#ifdef NEWMOD_SUPPORT
+	if (featuresChanged)
+		G_BroadcastServerFeatureList(-1);
+#endif
 }
 
 void initMatch(){
@@ -2553,15 +2530,6 @@ void G_InitGame( int levelTime, int randomSeed, int restart, void *serverDbPtr )
 
 		if (g_lastTeamGenTime.integer)
 			TeamGen_DoAutoRestart();
-	}
-
-	if (d_bowcasterRework_enable.integer) {
-		weaponData[WP_BOWCASTER].maxCharge = 1100;
-		weaponData[WP_BOWCASTER].chargeSubTime = 500;
-	}
-	else {
-		weaponData[WP_BOWCASTER].maxCharge = 1700;
-		weaponData[WP_BOWCASTER].chargeSubTime = 400;
 	}
 
 	InitSlurs();
