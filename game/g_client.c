@@ -2132,6 +2132,7 @@ void ClientUserinfoChanged( int clientNum ) {
 		client->sess.nmVer[0] = '\0';
 
 	s = Info_ValueForKey(userinfo, "nm_flags");
+	client->pers.extendedTalk = strchr(s, 't') && trap_Cvar_VariableIntegerValue("sv_talkHide") == 1 ? qtrue : qfalse; // same condition as "tcr"
 	if (VALIDSTRING(s)) {
 		client->sess.disableShittySaberMoves = 0;
 		if (strchr(s, 'a')) { client->sess.disableShittySaberMoves |= (1 << SHITTYSABERMOVE_BUTTERFLY); }
@@ -3326,6 +3327,9 @@ void G_BroadcastServerFeatureList( int clientNum ) {
 
 	if (g_fixForceTimers.integer)
 		Q_strcat(featureListConfigString, sizeof(featureListConfigString), "fft ");
+
+	if (trap_Cvar_VariableIntegerValue("sv_talkHide") == 1) // needs the engine part too
+		Q_strcat(featureListConfigString, sizeof(featureListConfigString), "tcr "); // crouching works while the chat bubble is up, team chat is marked with BUTTONS_TEAMTALK, and its bubble is hidden from enemies in live matches
 
 	// remove trailing space
 	int len = strlen(featureListConfigString);
@@ -4837,6 +4841,8 @@ void ClientSpawn(gentity_t *ent) {
 	if (ent - g_entities < MAX_CLIENTS)
 		G_ResetTrail(ent);
 
+	// the engine drops userinfo changes that come too fast, but its copy is current
+	client->pers.extendedTalk = strchr( Info_ValueForKey( userinfo, "nm_flags" ), 't' ) && trap_Cvar_VariableIntegerValue( "sv_talkHide" ) == 1 ? qtrue : qfalse;
 	saved = client->pers;
 	savedSess = client->sess;
 	savedSession = client->session;
@@ -5654,6 +5660,7 @@ void RestoreDisconnectedPlayerData(gentity_t *ent) {
 	int pm_time = ent->client->ps.pm_time;
 	const int clientNum = ent - g_entities;
 	memcpy(&ent->client->ps, &data->ps, sizeof(playerState_t));
+	ent->client->ps.eFlags &= ~( EF_TALK | EF_TALKHIDDEN );
 	ent->client->ps.clientNum = clientNum;
 	ent->client->ps.commandTime = ent->playerState->commandTime = commandTime;
 	ent->client->ps.pm_time = ent->playerState->pm_time = pm_time;

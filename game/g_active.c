@@ -1901,6 +1901,11 @@ static qboolean G_MemeGripOverlap(const gentity_t *ent) {
 	return qfalse;
 }
 
+// crouching is kept while the chat bubble is up, so it isn't a sign of activity then
+static qboolean PressedUpOrDown(const gclient_t *client) {
+	return client->pers.cmd.upmove > 0 || (client->pers.cmd.upmove < 0 && !(client->pers.cmd.buttons & BUTTON_TALK)) ? qtrue : qfalse;
+}
+
 // near hagrent's unreachable concussion rifle, endy walks through the glass in front of it
 #define ENDYGLASS_RANGE		160
 static qboolean G_EndyGlass(gentity_t *ent) {
@@ -1944,7 +1949,7 @@ qboolean IsMoving(const gclient_t *client) {
 		return qfalse;
 	}
 
-	if (client->pers.cmd.forwardmove || client->pers.cmd.rightmove || client->pers.cmd.upmove)
+	if (client->pers.cmd.forwardmove || client->pers.cmd.rightmove || PressedUpOrDown(client))
 		return qtrue;
 
 	return qfalse;
@@ -1957,7 +1962,7 @@ qboolean IsInputting(const gclient_t *client, qboolean checkPressingButtons, qbo
 	}
 
 	if (checkPressingButtons) {
-		if (client->pers.cmd.forwardmove || client->pers.cmd.rightmove || client->pers.cmd.upmove ||
+		if (client->pers.cmd.forwardmove || client->pers.cmd.rightmove || PressedUpOrDown(client) ||
 			client->pers.cmd.buttons & BUTTON_ATTACK || client->pers.cmd.buttons & BUTTON_ALT_ATTACK || client->pers.cmd.generic_cmd) {
 			return qtrue;
 		}
@@ -2396,6 +2401,7 @@ void SendPendingPredictableEvents( playerState_t *ps ) {
 		t = G_TempEntity( ps->origin, event );
 		number = t->s.number;
 		BG_PlayerStateToEntityState( ps, &t->s, qtrue );
+		t->s.eFlags &= ~( EF_TALK | EF_TALKHIDDEN ); // everyone gets this entity
 		t->s.number = number;
 		t->s.eType = ET_EVENTS + event;
 		t->s.eFlags |= EF_PLAYER_EVENT;
@@ -5490,6 +5496,7 @@ void ClientThink_real( gentity_t *ent ) {
 	Pmove (&pm);
 	if ( endyGlass )
 		G_EndyGlassKeepSolids( qfalse );
+	client->teamTalk = ( ucmd->buttons & BUTTONS_TEAMTALK ) == BUTTONS_TEAMTALK ? qtrue : qfalse;
 
 	if ( WP_SaberAnimOnGrid( ent ) )
 	{

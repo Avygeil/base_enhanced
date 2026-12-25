@@ -1531,6 +1531,7 @@ qboolean Svcmd_MigrateLoad_f( void ) {
 			? &g_entities[mc->onLiftDuringPauseEntNum] : NULL;
 
 		cl->pers.cmd = mc->cmd;
+		cl->teamTalk = ( mc->cmd.buttons & BUTTONS_TEAMTALK ) == BUTTONS_TEAMTALK ? qtrue : qfalse; // goes with the restored EF_TALK
 		cl->lastRealCmdTime = level.time;
 		cl->isLagging = qfalse;
 
@@ -1728,6 +1729,7 @@ qboolean Svcmd_MigrateLoad_f( void ) {
 
 			/* Flip teleport bit so cgame snaps cleanly without bogus lerp across cutover */
 			cl->ps.eFlags &= ~EF_CONNECTION;
+			cl->ps.eFlags &= ~EF_TALKHIDDEN; // set again at the end of the frame if this engine can hide it
 			cl->ps.eFlags = (cl->ps.eFlags & ~EF_TELEPORT_BIT) | (oldTeleportBit ^ EF_TELEPORT_BIT);
 
 			if ( mc->isDead ) {
