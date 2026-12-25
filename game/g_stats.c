@@ -1,4 +1,5 @@
 #include "g_local.h"
+#include "g_ctfpos.h"
 #include "bg_saga.h"
 #include "g_database.h"
 
@@ -229,35 +230,29 @@ ctfPosition_t DetermineCTFPosition(stats_t *posGuy, qboolean enableDebugPrints) 
 		return posGuy->remindedPosition;
 	}
 
+	// a player keeps the same position for the whole pug
+	if (posGuy->lastPosition) {
+		DebugCtfPosPrintf("%08x cl %d %s^7 (block %d): keeping position %s\n", posGuy, posGuy->clientNum, posGuy->name, posGuy->blockNum, NameForPos(posGuy->lastPosition));
+		return posGuy->lastPosition;
+	}
+
 	if (!level.wasRestarted || level.someoneWasAFK ||
 		(level.time - level.startTime) < (CTFPOSITION_MINIMUM_SECONDS * 1000) || !StatsValid(posGuy) ||
 		posGuy->lastTeam == TEAM_SPECTATOR || posGuy->lastTeam == TEAM_FREE) {
-		DebugCtfPosPrintf("%08x cl %d %s^7 (block %d): restart/afk/< 60/invalid/spec/free, so using lastPosition %s\n", posGuy, posGuy->clientNum, posGuy->name, posGuy->blockNum, NameForPos(posGuy->lastPosition));
-		return posGuy->lastPosition;
+		DebugCtfPosPrintf("%08x cl %d %s^7 (block %d): restart/afk/< 60/invalid/spec/free, so position unknown\n", posGuy, posGuy->clientNum, posGuy->name, posGuy->blockNum);
+		return CTFPOSITION_UNKNOWN;
 	}
 
-	// if i haven't been in the current block for 120+ seconds, reuse my last position
+	// if i haven't been in the current block for 120+ seconds, my position is unknown
 	if (posGuy->msNotPaused < CTFPOSITION_MINIMUM_SECONDS * 1000) {
-		DebugCtfPosPrintf("%08x cl %d %s^7 (block %d): < %d current block, so using lastPosition %s\n", posGuy, posGuy->clientNum, posGuy->name, posGuy->blockNum, CTFPOSITION_MINIMUM_SECONDS, NameForPos(posGuy->lastPosition));
-		return posGuy->lastPosition;
+		DebugCtfPosPrintf("%08x cl %d %s^7 (block %d): < %d current block, so position unknown\n", posGuy, posGuy->clientNum, posGuy->name, posGuy->blockNum, CTFPOSITION_MINIMUM_SECONDS);
+		return CTFPOSITION_UNKNOWN;
 	}
 
-	// if it's later into the match and i haven't been in the current block for 240+ seconds, reuse my last position
-	if (level.time - level.startTime >= CTFPOSITION_LATEGAME_THRESHOLD_MILLISECONDS && posGuy->msNotPaused < CTFPOSITION_MINIMUM_SECONDS_LATEGAME * 1000) {
-		DebugCtfPosPrintf("%08x cl %d %s^7 (block %d): < %d current block (lategame), so using lastPosition %s\n", posGuy, posGuy->clientNum, posGuy->name, posGuy->blockNum, CTFPOSITION_MINIMUM_SECONDS_LATEGAME, NameForPos(posGuy->lastPosition));
-		return posGuy->lastPosition;
-	}
-
-	// assume that no swaps will occur at a certain point very late into the match
-	if (level.time - level.startTime >= CTFPOSITION_NOSWAPS_THRESHOLD_MILLISECONDS) {
-		DebugCtfPosPrintf("%08x cl %d %s^7 (block %d): beyond noswap threshold, so using lastPosition %s\n", posGuy, posGuy->clientNum, posGuy->name, posGuy->blockNum, NameForPos(posGuy->lastPosition));
-		return posGuy->lastPosition;
-	}
-
-	// if i have no position samples, just reuse my last position
+	// if i have no position samples, my position is unknown
 	if (!posGuy->numLocationSamplesRegardlessOfFlagHolding) {
-		DebugCtfPosPrintf("%08x cl %d %s^7 (block %d): no locationSamplesAnyFlag, so using lastPosition %s\n", posGuy, posGuy->clientNum, posGuy->name, posGuy->blockNum, NameForPos(posGuy->lastPosition));
-		return posGuy->lastPosition;
+		DebugCtfPosPrintf("%08x cl %d %s^7 (block %d): no locationSamplesAnyFlag, so position unknown\n", posGuy, posGuy->clientNum, posGuy->name, posGuy->blockNum);
+		return CTFPOSITION_UNKNOWN;
 	}
 
 	// if i have held the flag for this entire block, i must be offense
@@ -286,8 +281,8 @@ ctfPosition_t DetermineCTFPosition(stats_t *posGuy, qboolean enableDebugPrints) 
 
 	// require at least three teammates
 	if (numTeammates < 3) {
-		DebugCtfPosPrintf("%08x cl %d %s^7 (block %d): < 3 teammates, so using lastPosition %s\n", posGuy, posGuy->clientNum, posGuy->name, posGuy->blockNum, NameForPos(posGuy->lastPosition));
-		return posGuy->lastPosition;
+		DebugCtfPosPrintf("%08x cl %d %s^7 (block %d): < 3 teammates, so position unknown\n", posGuy, posGuy->clientNum, posGuy->name, posGuy->blockNum);
+		return CTFPOSITION_UNKNOWN;
 	}
 
 	// add our own guy to the array
@@ -295,7 +290,6 @@ ctfPosition_t DetermineCTFPosition(stats_t *posGuy, qboolean enableDebugPrints) 
 	data->average = posGuyAverage;
 	data->numberOfSamples = INT_MAX;
 	data->energizes = posGuy->numEnergizes;
-	data->lastPosition = posGuy->lastPosition;
 	data->idNum = 0;
 	data->stats = posGuy;
 	if (posGuy->flagCarrierDamageDealtTotal < 100) {
@@ -382,14 +376,7 @@ ctfPosition_t DetermineCTFPosition(stats_t *posGuy, qboolean enableDebugPrints) 
 	// edge case: chase and base average positions are extremely close together
 	if (chase->average - base->average < 0.08f) {
 		DebugCtfPosPrintf("chase and base average positions are extremely close together\n");
-		if (chase->lastPosition == CTFPOSITION_BASE && base->lastPosition == CTFPOSITION_CHASE &&
-			!chase->forcePos && !base->forcePos) {
-			// the supposed chase was confirmed base last block and the supposed base was confirmed chase last block; just reuse those positions
-			chase = data + 0;
-			base = data + 1;
-			DebugCtfPosPrintf("the supposed chase was confirmed base last block and the supposed base was confirmed chase last block; just reuse those positions\n");
-		}
-		else if (!chase->lastPosition && !base->lastPosition && chase->energizes > base->energizes &&
+		if (!chase->lastPosition && !base->lastPosition && chase->energizes > base->energizes &&
 			!chase->forcePos && !base->forcePos) {
 			// they don't have confirmed last positions; just go with the person who has more energizes
 			chase = data + 0;
@@ -403,53 +390,30 @@ ctfPosition_t DetermineCTFPosition(stats_t *posGuy, qboolean enableDebugPrints) 
 		DebugCtfPosPrintf("chase and offense1 average positions are extremely close together\n");
 		if (offense2->average - chase->average < 0.08f) { // also include the other offense player
 			DebugCtfPosPrintf("chase and offense2 average positions are also extremely close together\n");
-			if (chase->lastPosition == CTFPOSITION_OFFENSE && offense1->lastPosition == CTFPOSITION_CHASE &&
-				!chase->forcePos && !offense1->forcePos) {
-				// the supposed chase was confirmed offense last block and the supposed offense1 was confirmed chase last block; just reuse those positions
+			// see who has the lowest number of gets
+			int lowestGets = 999999, lowestGetsIndex = -1;
+			for (int i = 3; i > 0; i--) {
+				if ((data + i)->gets <= lowestGets) {
+					lowestGets = (data + i)->gets;
+					lowestGetsIndex = i;
+				}
+			}
+
+			if (lowestGetsIndex == 2 && !chase->forcePos && !offense1->forcePos) {
+				// the supposed offense1 has fewer gets than the supposed chase; determine that the supposed offense1 is actually the chase
 				chase = data + 2;
 				offense1 = data + 1;
-				DebugCtfPosPrintf("the supposed chase was confirmed offense last block and the supposed offense1 was confirmed chase last block; just reuse those positions\n");
+				DebugCtfPosPrintf("the supposed offense1 has fewer gets than the supposed chase; determine that the supposed offense1 is actually the chase\n");
 			}
-			else if (chase->lastPosition == CTFPOSITION_OFFENSE && offense2->lastPosition == CTFPOSITION_CHASE &&
-				!chase->forcePos && !offense2->forcePos) {
-				// the supposed chase was confirmed offense last block and the supposed offense2 was confirmed chase last block; just reuse those positions
+			else if (lowestGetsIndex == 3 && !chase->forcePos && !offense2->forcePos) {
+				// the supposed offense2 has fewer gets than the supposed chase; determine that the supposed offense2 is actually the chase
 				chase = data + 3;
 				offense2 = data + 1;
-				DebugCtfPosPrintf("the supposed chase was confirmed offense last block and the supposed offense2 was confirmed chase last block; just reuse those positions\n");
-			}
-			else {
-				// see who has the lowest number of gets
-				int lowestGets = 999999, lowestGetsIndex = -1;
-				for (int i = 3; i > 0; i--) {
-					if ((data + i)->gets <= lowestGets) {
-						lowestGets = (data + i)->gets;
-						lowestGetsIndex = i;
-					}
-				}
-
-				if (lowestGetsIndex == 2 && !chase->forcePos && !offense1->forcePos) {
-					// the supposed offense1 has fewer gets than the supposed chase; determine that the supposed offense1 is actually the chase
-					chase = data + 2;
-					offense1 = data + 1;
-					DebugCtfPosPrintf("the supposed offense1 has fewer gets than the supposed chase; determine that the supposed offense1 is actually the chase\n");
-				}
-				else if (lowestGetsIndex == 3 && !chase->forcePos && !offense2->forcePos) {
-					// the supposed offense2 has fewer gets than the supposed chase; determine that the supposed offense2 is actually the chase
-					chase = data + 3;
-					offense2 = data + 1;
-					DebugCtfPosPrintf("the supposed offense2 has fewer gets than the supposed chase; determine that the supposed offense2 is actually the chase\n");
-				}
+				DebugCtfPosPrintf("the supposed offense2 has fewer gets than the supposed chase; determine that the supposed offense2 is actually the chase\n");
 			}
 		}
 		else { // just deal with these two players
-			if (chase->lastPosition == CTFPOSITION_OFFENSE && offense1->lastPosition == CTFPOSITION_CHASE &&
-				!chase->forcePos && !offense1->forcePos) {
-				// the supposed chase was confirmed offense last block and the supposed offense1 was confirmed chase last block; just reuse those positions
-				chase = data + 2;
-				offense1 = data + 1;
-				DebugCtfPosPrintf("the supposed chase was confirmed offense last block and the supposed offense1 was confirmed chase last block; just reuse those positions\n");
-			}
-			else if (offense1->gets < chase->gets && !chase->forcePos && !offense1->forcePos) {
+			if (offense1->gets < chase->gets && !chase->forcePos && !offense1->forcePos) {
 				// the supposed offense1 has fewer gets than the supposed chase; determine that the supposed offense1 is actually the chase
 				chase = data + 2;
 				offense1 = data + 1;
@@ -523,26 +487,6 @@ const char *GetPositionStringForStats(stats_t *stats) {
 	case CTFPOSITION_CHASE: Q_strncpyz(buf, "Cha", sizeof(buf)); break;
 	case CTFPOSITION_OFFENSE: Q_strncpyz(buf, "Off", sizeof(buf)); break;
 	}
-
-	qboolean gotOldPos = qfalse;
-	for (ctfPosition_t p = CTFPOSITION_BASE; p <= CTFPOSITION_OFFENSE; p++) {
-		char *thisPosStr;
-		switch (p) {
-		case CTFPOSITION_BASE: thisPosStr = "Bas"; break;
-		case CTFPOSITION_CHASE: thisPosStr = "Cha"; break;
-		case CTFPOSITION_OFFENSE: thisPosStr = "Off"; break;
-		}
-
-		if (pos != p && (stats->confirmedPositionBits & (1 << p))) {
-			if (gotOldPos)
-				Q_strcat(buf, sizeof(buf), va("/%s", thisPosStr));
-			else
-				Q_strcat(buf, sizeof(buf), va(" ^9(%s", thisPosStr));
-			gotOldPos = qtrue;
-		}
-	}
-	if (gotOldPos)
-		Q_strcat(buf, sizeof(buf), ")");
 
 	return va("%s", buf);
 }
@@ -1879,7 +1823,6 @@ static void PrintTeamStats(const int id, char *outputBuffer, size_t outSize, qbo
 				combined->lastTeam = found->lastTeam;
 				combined->finalPosition = pos;
 				combined->msNotPaused += found->msNotPaused;
-				combined->confirmedPositionBits |= found->confirmedPositionBits;
 
 				iterator_t iter2;
 				ListIterate(&level.savedStatsList, &iter2, qfalse);
@@ -1888,7 +1831,6 @@ static void PrintTeamStats(const int id, char *outputBuffer, size_t outSize, qbo
 					if (StatsValid(match) && match->isBot == found->isBot && match->sessionId == found->sessionId && match->lastTeam == found->lastTeam && match != found) {
 						AddStatsToTotal(match, combined, type, weaponStatsPtr); // add all other matching stats_ts into the combined one
 						combined->msNotPaused += match->msNotPaused;
-						combined->confirmedPositionBits |= match->confirmedPositionBits;
 					}
 				}
 
@@ -2838,6 +2780,215 @@ void FinalizeCTFPositions(void) {
 	RecalculateTeamBalance();
 }
 
+// detected: worked out from stats rather than assigned by teamgen or an admin, so it gets rechecked at the end of the pug
+void SetRemindedPosition(gclient_t *client, ctfPosition_t pos, int score, qboolean detected) {
+	client->sess.remindPositionOnMapChange.valid = qtrue;
+	client->sess.remindPositionOnMapChange.pos = pos;
+	client->sess.remindPositionOnMapChange.score = score;
+	client->sess.remindPositionOnMapChange.detected = detected;
+	if (client->stats) {
+		client->stats->remindedPosition = pos;
+		client->stats->remindedPositionDetected = detected;
+	}
+	if (client->account)
+		G_DBSetMetadata(va("remindpos_account_%d", client->account->id), va(detected ? "%d d" : "%d", pos));
+}
+
+int DefaultScoreForPosition(ctfPosition_t pos) {
+	switch (pos) {
+	case CTFPOSITION_BASE: return 8000;
+	case CTFPOSITION_CHASE: return 4000;
+	default: return 1000;
+	}
+}
+
+// restores the position that was saved for this client's account, if any
+void RestoreRemindedPosition(gclient_t *client) {
+	if (!client->account || g_gametype.integer != GT_CTF)
+		return;
+
+	char posBuf[8] = { 0 };
+	G_DBGetMetadata(va("remindpos_account_%d", client->account->id), posBuf, sizeof(posBuf));
+	const int pos = atoi(posBuf);
+	if (pos < CTFPOSITION_BASE || pos > CTFPOSITION_OFFENSE)
+		return;
+
+	Com_DebugPrintf("Restored client %d position %d from database\n", client - level.clients, pos);
+	SetRemindedPosition(client, pos, DefaultScoreForPosition(pos), !!strchr(posBuf, 'd'));
+}
+
+// forgets the position of a client, including the one remembered in finished stats blocks
+void ResetRemindedPosition(gclient_t *client) {
+	memset(&client->sess.remindPositionOnMapChange, 0, sizeof(client->sess.remindPositionOnMapChange));
+	if (client->account)
+		G_DBDeleteMetadata(va("remindpos_account_%d", client->account->id));
+	if (!client->stats)
+		return;
+
+	client->stats->remindedPosition = CTFPOSITION_UNKNOWN;
+	iterator_t iter;
+	ListIterate(&level.savedStatsList, &iter, qfalse);
+	while (IteratorHasNext(&iter)) {
+		stats_t *s = IteratorNext(&iter);
+		if (s->sessionId == client->stats->sessionId && s->isBot == client->stats->isBot)
+			s->remindedPosition = CTFPOSITION_UNKNOWN;
+	}
+}
+
+typedef struct {
+	node_t			node;
+	int				sessionId;
+	int				accountId;
+	qboolean		isBot;
+	team_t			team;
+	ctfPosition_t	pos;
+	qboolean		assigned;
+	int				newestBlock; // block that pos came from
+	stats_t			total;
+} pugPlayer_t;
+
+static qboolean PugPlayerMatchesStats(genericNode_t *node, void *userData) {
+	const pugPlayer_t *existing = (const pugPlayer_t *)node;
+	const stats_t *s = (const stats_t *)userData;
+	if (existing->team != s->lastTeam || existing->isBot != s->isBot)
+		return qfalse;
+	if (!s->isBot && s->accountId != ACCOUNT_ID_UNLINKED && s->accountId == existing->accountId)
+		return qtrue; // same person on another session
+	return existing->sessionId == s->sessionId;
+}
+
+static int ComparePugPlayerTime(const void *a, const void *b) {
+	return (*(const pugPlayer_t **)b)->total.msNotPaused - (*(const pugPlayer_t **)a)->total.msNotPaused;
+}
+
+// works out one team's positions again from whole-pug stats. assigned positions are never changed
+static void RecheckTeamPositions(list_t *playerList, team_t team) {
+	pugPlayer_t *players[MAX_CLIENTS];
+	int numPlayers = 0;
+
+	iterator_t iter;
+	ListIterate(playerList, &iter, qfalse);
+	while (IteratorHasNext(&iter) && numPlayers < MAX_CLIENTS) {
+		pugPlayer_t *p = IteratorNext(&iter);
+		if (p->team == team && p->total.msNotPaused >= CTFPOSITION_MINIMUM_SECONDS * 1000)
+			players[numPlayers++] = p;
+	}
+	if (numPlayers < 4)
+		return;
+	qsort(players, numPlayers, sizeof(players[0]), ComparePugPlayerTime);
+
+	// with more than one spot shared by subs, the four longest players may not be one of each
+	if (players[2]->total.msNotPaused < players[0]->total.msNotPaused * 3 / 4)
+		return;
+
+	ctfPosSample_t samples[4] = { 0 };
+	int fixedPos[4], pos[4];
+	float sure[4];
+	for (int i = 0; i < 4; i++) {
+		const stats_t *t = &players[i]->total;
+		samples[i].durationMs = t->msNotPaused;
+		for (ctfRegion_t r = CTFREGION_FLAGSTAND; r <= CTFREGION_ENEMYFLAGSTAND; r++)
+			samples[i].regionPercent[r] = t->regionPercent[r];
+		samples[i].fcDamage = t->flagCarrierDamageDealtTotal;
+		samples[i].flagHoldSeconds = t->totalFlagHold / 1000;
+		samples[i].takes = t->takes;
+		samples[i].defends = t->defends;
+		samples[i].rets = t->rets;
+		samples[i].energizedAlly = t->energizedAlly;
+		samples[i].clearDamage = t->clearDamageDealtTotal;
+		samples[i].captures = t->captures;
+		samples[i].assists = t->assists;
+		samples[i].fcKills = t->fcKills;
+		fixedPos[i] = players[i]->assigned ? players[i]->pos : CTFPOSITION_UNKNOWN;
+	}
+	if (!CtfPos_Solve(samples, fixedPos, pos, sure))
+		return;
+
+	for (int i = 0; i < 4; i++)
+		if (pos[i] != players[i]->pos && sure[i] < 0.9f)
+			return; // all or nothing, so the team stays one base, one chase and two offense
+
+	for (int i = 0; i < 4; i++) {
+		if (pos[i] == players[i]->pos)
+			continue;
+		G_LogPrintf("Position recheck: %s^7 changed from %s to %s (%0.1f%% sure)\n",
+			players[i]->total.name, NameForPos(players[i]->pos), NameForPos(pos[i]), sure[i] * 100.0f);
+		players[i]->pos = pos[i];
+	}
+}
+
+// at the end of a pug, gives every player a single position that covers all of their stats blocks on a team:
+// the assigned one if there is one, otherwise the detected one after rechecking it against the whole pug
+void SettleCTFPositions(void) {
+	if (g_gametype.integer != GT_CTF)
+		return;
+
+	FinalizeCTFPositions();
+
+	list_t playerList = { 0 };
+	for (int i = 0; i < 2; i++) {
+		iterator_t iter;
+		ListIterate(!i ? &level.statsList : &level.savedStatsList, &iter, qfalse);
+		while (IteratorHasNext(&iter)) {
+			stats_t *s = IteratorNext(&iter);
+			if (!StatsValid(s) || (s->lastTeam != TEAM_RED && s->lastTeam != TEAM_BLUE))
+				continue;
+
+			pugPlayer_t *p = ListFind(&playerList, PugPlayerMatchesStats, s, NULL);
+			if (!p) {
+				p = ListAdd(&playerList, sizeof(pugPlayer_t));
+				p->sessionId = s->sessionId;
+				p->accountId = s->accountId;
+				p->isBot = s->isBot;
+				p->team = s->lastTeam;
+				p->newestBlock = -1;
+				Q_strncpyz(p->total.name, s->name, sizeof(p->total.name));
+			}
+
+			const qboolean assigned = s->remindedPosition && !s->remindedPositionDetected && g_stats_useTeamgenPos.integer;
+			const ctfPosition_t pos = assigned ? s->remindedPosition : s->finalPosition;
+			if (pos && ((assigned && !p->assigned) || (assigned == p->assigned && s->blockNum > p->newestBlock))) {
+				p->pos = pos;
+				p->assigned = assigned;
+				p->newestBlock = s->blockNum;
+			}
+
+			AddStatsToTotal(s, &p->total, STATS_TABLE_GENERAL, NULL);
+			AddStatsToTotal(s, &p->total, STATS_TABLE_FORCE, NULL);
+			p->total.msNotPaused += s->msNotPaused;
+		}
+	}
+
+	if (IsLivePug(0) == 4) {
+		RecheckTeamPositions(&playerList, TEAM_RED);
+		RecheckTeamPositions(&playerList, TEAM_BLUE);
+	}
+
+	for (int i = 0; i < 2; i++) {
+		iterator_t iter;
+		ListIterate(!i ? &level.statsList : &level.savedStatsList, &iter, qfalse);
+		while (IteratorHasNext(&iter)) {
+			stats_t *s = IteratorNext(&iter);
+			const pugPlayer_t *p = ListFind(&playerList, PugPlayerMatchesStats, s, NULL);
+			if (p)
+				s->finalPosition = p->pos;
+		}
+	}
+
+	// a corrected detection also replaces the position carried over to the next map
+	for (int i = 0; i < MAX_CLIENTS; i++) {
+		gclient_t *client = &level.clients[i];
+		if (client->pers.connected != CON_CONNECTED || !client->stats || !client->sess.remindPositionOnMapChange.valid || !client->sess.remindPositionOnMapChange.detected)
+			continue;
+		const ctfPosition_t pos = client->stats->finalPosition;
+		if (pos && pos != client->sess.remindPositionOnMapChange.pos)
+			SetRemindedPosition(client, pos, DefaultScoreForPosition(pos), qtrue);
+	}
+
+	ListClear(&playerList);
+	RecalculateTeamBalance();
+}
+
 // moves some current stats into the archive (level.savedStatsList) and then resets the current stats
 static void ArchiveAndResetStatsBlock(stats_t *ongoing, int newBlockNum) {
 	assert(ongoing);
@@ -2856,8 +3007,6 @@ static void ArchiveAndResetStatsBlock(stats_t *ongoing, int newBlockNum) {
 
 	// set some important stuff in the archive
 	archive->finalPosition = ongoing->finalPosition;
-	if (ongoing->finalPosition)
-		archive->confirmedPositionBits |= (1 << ongoing->finalPosition);
 	archive->blockNum = level.statBlock;
 
 	// clear out the archive's lists, which at the moment contain the same pointers as the ongoing struct's lists
@@ -2897,9 +3046,8 @@ static void ArchiveAndResetStatsBlock(stats_t *ongoing, int newBlockNum) {
 		Q_strncpyz(ongoing->name, archive->name, sizeof(ongoing->name));
 	ongoing->lastTeam = archive->lastTeam;
 	ongoing->lastPosition = archive->finalPosition;
-	ongoing->confirmedPositionBits = archive->confirmedPositionBits;
-	if (ongoing->lastPosition)
-		ongoing->confirmedPositionBits |= (1 << ongoing->lastPosition);
+	ongoing->remindedPosition = archive->remindedPosition;
+	ongoing->remindedPositionDetected = archive->remindedPositionDetected;
 	ongoing->lastTickIngameTime = archive->lastTickIngameTime;
 	ongoing->blockNum = newBlockNum;
 }
@@ -2989,8 +3137,10 @@ void InitClientStats(gclient_t *cl) {
 		stats->accountName[0] = '\0';
 	Q_strncpyz(stats->name, cl->pers.netname, sizeof(stats->name));
 
-	if (cl->sess.remindPositionOnMapChange.valid && cl->sess.remindPositionOnMapChange.pos)
+	if (cl->sess.remindPositionOnMapChange.valid && cl->sess.remindPositionOnMapChange.pos) {
 		stats->remindedPosition = cl->sess.remindPositionOnMapChange.pos;
+		stats->remindedPositionDetected = cl->sess.remindPositionOnMapChange.detected;
+	}
 
 	cl->stats = stats;
 }
@@ -3069,8 +3219,10 @@ void ChangeStatsTeam(gclient_t *cl) {
 	Q_strncpyz(stats->name, cl->pers.netname, sizeof(stats->name));
 
 	// i guess we should carry over their reminded pos too
-	if (cl->sess.remindPositionOnMapChange.valid && cl->sess.remindPositionOnMapChange.pos)
+	if (cl->sess.remindPositionOnMapChange.valid && cl->sess.remindPositionOnMapChange.pos) {
 		stats->remindedPosition = cl->sess.remindPositionOnMapChange.pos;
+		stats->remindedPositionDetected = cl->sess.remindPositionOnMapChange.detected;
+	}
 
 	cl->stats = stats;
 }
@@ -3376,8 +3528,6 @@ void SendMachineFriendlyStats(void) {
 			int allPositionsPlayed = 0;
 			if (found->finalPosition)
 				allPositionsPlayed = (1 << found->finalPosition);
-			if (found->confirmedPositionBits)
-				allPositionsPlayed |= found->confirmedPositionBits;
 			s->blockNum = found->blockNum;
 
 			// find all blocks that match this player+team
@@ -3394,8 +3544,6 @@ void SendMachineFriendlyStats(void) {
 					msOnAnyPosition += found2->msNotPaused;
 					if (found2->finalPosition)
 						allPositionsPlayed |= (1 << found2->finalPosition);
-					if (found2->confirmedPositionBits)
-						allPositionsPlayed |= found2->confirmedPositionBits;
 
 					if (found2->blockNum > s->blockNum) {
 						// try to use their most recent name

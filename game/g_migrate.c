@@ -33,7 +33,7 @@ static int g_migrateFreezeDeadline = 0;
 static int g_migrateLiftGraceUntil[MAX_CLIENTS];
 
 #define BE_MIGRATE_MAGIC          0x474D4542u /* "BEMG" */
-#define BE_MIGRATE_VERSION        4u
+#define BE_MIGRATE_VERSION        5u
 #define BE_MIGRATE_MAX_ITEMS      128
 #define BE_MIGRATE_MAX_DROPPED    16
 #define BE_MIGRATE_MAX_MOVERS     256

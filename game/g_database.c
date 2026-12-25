@@ -7284,8 +7284,6 @@ typedef struct {
 	int			durationSeconds;
 	qboolean	boonIsNull;
 	qboolean	teEfficiencyIsNull;
-	qboolean	fcKillEfficiencyIsNull;
-	int			impliedFcKillsReturned;
 	char		teamStr[4];
 	char		posStr[4];
 	stats_t		stats;
@@ -7349,7 +7347,7 @@ const char *GenericTableStringCallback(void *rowContext, void *columnContext) {
 	return va("%s", string);
 }
 
-const char *const sqlGetFixSwapList = "WITH t AS (SELECT match_id, session_id FROM playerpugteampos GROUP BY match_id, session_id HAVING COUNT(*) > 1) SELECT * FROM playerpugteampos JOIN pugs ON pugs.match_id = playerpugteampos.match_id WHERE EXISTS (SELECT 1 FROM t WHERE t.match_id = playerpugteampos.match_id AND t.session_id = playerpugteampos.session_id) ORDER BY match_id, session_id, pos ASC;";
+const char *const sqlGetFixSwapList = "SELECT * FROM playerpugteampos JOIN pugs ON pugs.match_id = playerpugteampos.match_id WHERE (playerpugteampos.match_id, playerpugteampos.session_id, playerpugteampos.team) IN (SELECT match_id, session_id, team FROM playerpugteampos GROUP BY match_id, session_id, team HAVING COUNT(*) > 1) ORDER BY playerpugteampos.match_id, playerpugteampos.session_id, playerpugteampos.team, playerpugteampos.pos ASC;";
 void G_DBFixSwap_List(void) {
 	sqlite3_stmt *statement;
 
@@ -7394,7 +7392,6 @@ void G_DBFixSwap_List(void) {
 		}
 		else {
 			Q_strncpyz(swap->posStr, "???", sizeof(swap->posStr));
-			assert(qfalse);
 		}
 		swap->stats.captures = sqlite3_column_int(statement, num++);
 		swap->stats.assists = sqlite3_column_int(statement, num++);
@@ -7424,7 +7421,7 @@ void G_DBFixSwap_List(void) {
 		swap->stats.averageSpeed = sqlite3_column_int(statement, num++);
 		swap->stats.displacementMs = sqlite3_column_int(statement, num++); // actually top speed
 		if (sqlite3_column_type(statement, num/*++*/) != SQLITE_NULL) {
-			swap->stats.boonPickups = sqlite3_column_int(statement, num++);
+			swap->stats.boonPickups = sqlite3_column_int(statement, num);
 		}
 		else {
 			swap->boonIsNull = qtrue;
@@ -7554,346 +7551,138 @@ void G_DBFixSwap_List(void) {
 		remaining += copied;
 	}
 
-	Com_Printf("^3NOTE:^7 The goal is to distinguish between ^2legitimate swaps^7 and ^1false positives^7. ^3Do not simply try to eliminate the entire list.^7 Just try to find obvious false positives, e.g. someone supposedly playing base for 5 minutes but having 0 damage.\n");
+	Com_Printf("^3NOTE:^7 New pugs only ever log one position per player. Anything listed here is from older pugs, and some of it is ^2legitimate swaps^7.\n");
 
 	free(buf);
 	Table_Destroy(t);
 	ListClear(&swapDataList);
 }
 
-const char *const sqlGetSessionIdAndMatchIdFromRecordId = "SELECT session_id, match_id FROM playerpugteampos WHERE playerpugteampos_id = ?;";
-const char *const sqlGetParticularSwapRecord = "SELECT * FROM playerpugteampos WHERE playerpugteampos_id = ?;";
-const char *const sqlSimpleSwapUpdate = "UPDATE playerpugteampos SET pos = ?1 WHERE playerpugteampos_id = ?2;";
-const char *const sqlGetParticularFixSwapList = "WITH t AS (SELECT * FROM playerpugteampos GROUP BY match_id, session_id HAVING COUNT(*) > 1) SELECT * FROM playerpugteampos WHERE EXISTS (SELECT 1 FROM t WHERE t.match_id = playerpugteampos.match_id AND t.session_id = playerpugteampos.session_id) AND session_id = ?1 AND match_id = ?2 AND pos = ?3 ORDER BY match_id, session_id, pos ASC;";
-const char *const sqlUpdateSwap = "UPDATE playerpugteampos SET duration = ?, name = ?, pos = ?, cap = ?, ass = ?, def = ?, acc = ?, air = ?, tk = ?, take = ?, pitkil = ?, pitdth = ?, dmg = ?, fcdmg = ?, clrdmg = ?, othrdmg = ?, dmgtkn = ?, fcdmgtkn = ?, clrdmgtkn = ?, othrdmgtkn = ?, fckil = ?, fckileff = ?, ret = ?, sk = ?, ttlhold = ?, maxhold = ?, avgspd = ?, topspd = ?, boon = ?, push = ?, pull = ?, heal = ?, te = ?, teeff = ?, enemynrg = ?, absorb = ?, protdmg = ?, prottime = ?, rage = ?, drain = ?, drained = ?, fs = ?, bas = ?, mid = ?, eba = ?, efs = ?, gotte = ?, grips = ?, gripped = ?, dark = ? WHERE playerpugteampos_id = ?;";
-const char *const sqlDeleteSwap = "DELETE FROM playerpugteampos WHERE playerpugteampos_id = ?;";
-qboolean G_DBFixSwap_Fix(int recordId, int newPos) {
-	// get the session id and match id of the record in question
+// d is the record being kept, s is the one merged into it. a stat stays null only if neither record has it
+#define SWAP_SUM(col)			"CASE WHEN d." #col " IS NULL AND s." #col " IS NULL THEN NULL ELSE ifnull(d." #col ", 0) + ifnull(s." #col ", 0) END"
+#define SWAP_MAX(col)			"max(ifnull(d." #col ", s." #col "), ifnull(s." #col ", d." #col "))"
+#define SWAP_AVG(col, weight)	"CASE WHEN d." #col " IS NULL THEN s." #col " WHEN s." #col " IS NULL THEN d." #col \
+	" WHEN ifnull(d." #weight ", 0) + ifnull(s." #weight ", 0) <= 0 THEN d." #col \
+	" ELSE CAST(round((d." #col " * 1.0 * ifnull(d." #weight ", 0) + s." #col " * 1.0 * ifnull(s." #weight ", 0)) / (ifnull(d." #weight ", 0) + ifnull(s." #weight ", 0))) AS INTEGER) END"
+
+static const char *const sqlMergeSwapRecords = "UPDATE playerpugteampos SET ("
+	"duration, name, cap, ass, def, air, tk, take, pitkil, pitdth, dmg, fcdmg, clrdmg, othrdmg, dmgtkn, "
+	"fcdmgtkn, clrdmgtkn, othrdmgtkn, fckil, ret, sk, ttlhold, boon, push, pull, heal, te, enemynrg, "
+	"absorb, protdmg, prottime, rage, drain, drained, gotte, grips, gripped, maxhold, topspd, acc, "
+	"avgspd, fs, bas, mid, eba, efs, dark, fckileff, teeff "
+	") = (SELECT "
+	"d.duration + s.duration" ", "
+	"CASE WHEN s.duration > d.duration THEN s.name ELSE d.name END" ", "
+	SWAP_SUM(cap) ", "
+	SWAP_SUM(ass) ", "
+	SWAP_SUM(def) ", "
+	SWAP_SUM(air) ", "
+	SWAP_SUM(tk) ", "
+	SWAP_SUM(take) ", "
+	SWAP_SUM(pitkil) ", "
+	SWAP_SUM(pitdth) ", "
+	SWAP_SUM(dmg) ", "
+	SWAP_SUM(fcdmg) ", "
+	SWAP_SUM(clrdmg) ", "
+	SWAP_SUM(othrdmg) ", "
+	SWAP_SUM(dmgtkn) ", "
+	SWAP_SUM(fcdmgtkn) ", "
+	SWAP_SUM(clrdmgtkn) ", "
+	SWAP_SUM(othrdmgtkn) ", "
+	SWAP_SUM(fckil) ", "
+	SWAP_SUM(ret) ", "
+	SWAP_SUM(sk) ", "
+	SWAP_SUM(ttlhold) ", "
+	SWAP_SUM(boon) ", "
+	SWAP_SUM(push) ", "
+	SWAP_SUM(pull) ", "
+	SWAP_SUM(heal) ", "
+	SWAP_SUM(te) ", "
+	SWAP_SUM(enemynrg) ", "
+	SWAP_SUM(absorb) ", "
+	SWAP_SUM(protdmg) ", "
+	SWAP_SUM(prottime) ", "
+	SWAP_SUM(rage) ", "
+	SWAP_SUM(drain) ", "
+	SWAP_SUM(drained) ", "
+	SWAP_SUM(gotte) ", "
+	SWAP_SUM(grips) ", "
+	SWAP_SUM(gripped) ", "
+	SWAP_MAX(maxhold) ", "
+	SWAP_MAX(topspd) ", "
+	SWAP_AVG(acc, duration) ", "
+	SWAP_AVG(avgspd, duration) ", "
+	SWAP_AVG(fs, duration) ", "
+	SWAP_AVG(bas, duration) ", "
+	SWAP_AVG(mid, duration) ", "
+	SWAP_AVG(eba, duration) ", "
+	SWAP_AVG(efs, duration) ", "
+	SWAP_AVG(dark, duration) ", "
+	SWAP_AVG(fckileff, fckil) ", "
+	SWAP_AVG(teeff, te)
+	" FROM playerpugteampos AS d, playerpugteampos AS s WHERE d.playerpugteampos_id = ?1 AND s.playerpugteampos_id = ?2) "
+	"WHERE playerpugteampos_id = ?1;";
+static const char *const sqlGetSwapRecord = "SELECT match_id, session_id, team, pos FROM playerpugteampos WHERE playerpugteampos_id = ?1;";
+static const char *const sqlGetSwapMergeTarget = "SELECT playerpugteampos_id FROM playerpugteampos WHERE match_id = ?1 AND session_id = ?2 AND team = ?3 AND pos = ?4 AND playerpugteampos_id != ?5;";
+static const char *const sqlSetSwapPos = "UPDATE playerpugteampos SET pos = ?1 WHERE playerpugteampos_id = ?2;";
+static const char *const sqlDeleteSwapRecord = "DELETE FROM playerpugteampos WHERE playerpugteampos_id = ?1;";
+
+// runs a statement that must change exactly one row
+static qboolean SwapUpdateOneRow(const char *sql, int param1, int param2) {
 	sqlite3_stmt *statement;
-	int rc = trap_sqlite3_prepare_v2(dbPtr, sqlGetSessionIdAndMatchIdFromRecordId, -1, &statement, 0);
-	sqlite3_bind_int(statement, 1, recordId);
-	rc = trap_sqlite3_step(statement);
-	if (rc != SQLITE_ROW) {
-		trap_sqlite3_finalize(statement);
+	if (trap_sqlite3_prepare_v2(dbPtr, sql, -1, &statement, 0) != SQLITE_OK)
 		return qfalse;
-	}
-	const int sessionId = sqlite3_column_int(statement, 0);
-	const int64_t matchId = sqlite3_column_int64(statement, 1);
-
-	// get the record in question
-	trap_sqlite3_reset(statement);
-	rc = trap_sqlite3_prepare_v2(dbPtr, sqlGetParticularSwapRecord, -1, &statement, 0);
-	sqlite3_bind_int(statement, 1, recordId);
-	rc = trap_sqlite3_step(statement);
-	if (rc != SQLITE_ROW) {
-		trap_sqlite3_finalize(statement);
-		return qfalse;
-	}
-	list_t swapDataList = { 0 };
-	swapData_t *src = ListAdd(&swapDataList, sizeof(swapData_t));
-	int num = 0;
-	src->recordId = sqlite3_column_int(statement, num++);
-	src->matchId = sqlite3_column_int64(statement, num++);
-	src->stats.sessionId = sqlite3_column_int(statement, num++);
-	src->stats.lastTeam = sqlite3_column_int(statement, num++);
-	src->duration = sqlite3_column_int(statement, num++);
-	src->durationSeconds = src->duration / 1000;/*
-	const char *name = (const char *)sqlite3_column_text(statement, num++);
-	if (VALIDSTRING(name))
-		Q_strncpyz(src->stats.name, name, sizeof(src->stats.name));*/
-	num++;
-	src->stats.finalPosition = sqlite3_column_int(statement, num++);
-	src->stats.captures = sqlite3_column_int(statement, num++);
-	src->stats.assists = sqlite3_column_int(statement, num++);
-	src->stats.defends = sqlite3_column_int(statement, num++);
-	src->stats.accuracy = sqlite3_column_int(statement, num++);
-	src->stats.airs = sqlite3_column_int(statement, num++);
-	src->stats.teamKills = sqlite3_column_int(statement, num++);
-	src->stats.takes = sqlite3_column_int(statement, num++);
-	src->stats.pits = sqlite3_column_int(statement, num++);
-	src->stats.pitted = sqlite3_column_int(statement, num++);
-	src->stats.damageDealtTotal = sqlite3_column_int(statement, num++);
-	src->stats.flagCarrierDamageDealtTotal = sqlite3_column_int(statement, num++);
-	src->stats.clearDamageDealtTotal = sqlite3_column_int(statement, num++);
-	src->stats.otherDamageDealtTotal = sqlite3_column_int(statement, num++);
-	src->stats.damageTakenTotal = sqlite3_column_int(statement, num++);
-	src->stats.flagCarrierDamageTakenTotal = sqlite3_column_int(statement, num++);
-	src->stats.clearDamageTakenTotal = sqlite3_column_int(statement, num++);
-	src->stats.otherDamageTakenTotal = sqlite3_column_int(statement, num++);
-	src->stats.fcKills = sqlite3_column_int(statement, num++);
-	if (src->stats.fcKills > 0) {
-		src->stats.fcKillEfficiency = sqlite3_column_int(statement, num/*++*/);
-		src->impliedFcKillsReturned = (int)round((double)src->stats.fcKillEfficiency / 100.0);
-	}
-	++num;
-	src->stats.rets = sqlite3_column_int(statement, num++);
-	src->stats.selfkills = sqlite3_column_int(statement, num++);
-	src->stats.totalFlagHold = sqlite3_column_int(statement, num++);
-	src->stats.longestFlagHold = sqlite3_column_int(statement, num++);
-	src->stats.averageSpeed = sqlite3_column_int(statement, num++);
-	src->stats.displacementMs = sqlite3_column_int(statement, num++); // actually top speed
-	if (sqlite3_column_type(statement, num/*++*/) != SQLITE_NULL) {
-		src->stats.boonPickups = sqlite3_column_int(statement, num++);
-	}
-	else {
-		src->boonIsNull = qtrue;
-	}
-	++num;
-	src->stats.push = sqlite3_column_int(statement, num++);
-	src->stats.pull = sqlite3_column_int(statement, num++);
-	src->stats.healed = sqlite3_column_int(statement, num++);
-	src->stats.energizedAlly = sqlite3_column_int(statement, num++);
-	if (sqlite3_column_type(statement, num/*++*/) != SQLITE_NULL) {
-		src->stats.energizeEfficiency = sqlite3_column_int(statement, num/*++*/);
-	}
-	else {
-		src->teEfficiencyIsNull = qtrue;
-	}
-	++num;
-	src->stats.energizedEnemy = sqlite3_column_int(statement, num++);
-	src->stats.absorbed = sqlite3_column_int(statement, num++);
-	src->stats.protDamageAvoided = sqlite3_column_int(statement, num++);
-	src->stats.protTimeUsed = sqlite3_column_int(statement, num++);
-	src->stats.rageTimeUsed = sqlite3_column_int(statement, num++);
-	src->stats.drain = sqlite3_column_int(statement, num++);
-	src->stats.gotDrained = sqlite3_column_int(statement, num++);
-	src->stats.regionPercent[CTFREGION_FLAGSTAND] = sqlite3_column_int(statement, num++);
-	src->stats.regionPercent[CTFREGION_BASE] = sqlite3_column_int(statement, num++);
-	src->stats.regionPercent[CTFREGION_MID] = sqlite3_column_int(statement, num++);
-	src->stats.regionPercent[CTFREGION_ENEMYBASE] = sqlite3_column_int(statement, num++);
-	src->stats.regionPercent[CTFREGION_ENEMYFLAGSTAND] = sqlite3_column_int(statement, num++);
-	src->stats.gotEnergizedByAlly = sqlite3_column_int(statement, num++);
-
-	// see if there is a record that already exists in the desired position
-	trap_sqlite3_reset(statement);
-	rc = trap_sqlite3_prepare_v2(dbPtr, sqlGetParticularFixSwapList, -1, &statement, 0);
-	sqlite3_bind_int(statement, 1, sessionId);
-	sqlite3_bind_int64(statement, 2, matchId);
-	sqlite3_bind_int(statement, 3, newPos);
-	rc = trap_sqlite3_step(statement);
-	if (rc != SQLITE_ROW) {
-		// there is no record already existing in the desired position; just change this one
-		trap_sqlite3_reset(statement);
-		rc = trap_sqlite3_prepare_v2(dbPtr, sqlSimpleSwapUpdate, -1, &statement, 0);
-		sqlite3_bind_int(statement, 1, recordId);
-		sqlite3_bind_int(statement, 2, newPos);
-		rc = trap_sqlite3_step(statement);
-		trap_sqlite3_finalize(statement);
-		return qtrue;
-	}
-
-	// there is already a record existing the desired position; we have to merge them
-	// get the record that is already in the desired position
-	trap_sqlite3_reset(statement);
-	rc = trap_sqlite3_prepare_v2(dbPtr, sqlGetParticularFixSwapList, -1, &statement, 0);
-	sqlite3_bind_int(statement, 1, sessionId);
-	sqlite3_bind_int64(statement, 2, matchId);
-	sqlite3_bind_int(statement, 3, newPos);
-	rc = trap_sqlite3_step(statement);
-	if (rc != SQLITE_ROW) { // ???
-		trap_sqlite3_finalize(statement);
-		ListClear(&swapDataList);
-		return qfalse;
-	}
-	swapData_t *dest = ListAdd(&swapDataList, sizeof(swapData_t));
-	num = 0;
-	dest->recordId = sqlite3_column_int(statement, num++);
-	dest->matchId = sqlite3_column_int64(statement, num++);
-	dest->stats.sessionId = sqlite3_column_int(statement, num++);
-	dest->stats.lastTeam = sqlite3_column_int(statement, num++);
-	dest->duration = sqlite3_column_int(statement, num++);
-	int totalDuration = dest->duration + src->duration;
-	double destProportion = ((double)dest->duration) / ((double)totalDuration);
-	double srcProportion = ((double)src->duration) / ((double)totalDuration);
-	const char *name = (const char *)sqlite3_column_text(statement, num++);
-	if (VALIDSTRING(name))
-		Q_strncpyz(dest->stats.name, name, sizeof(dest->stats.name));
-	dest->stats.finalPosition = sqlite3_column_int(statement, num++);
-	dest->stats.captures = sqlite3_column_int(statement, num++) + src->stats.captures;
-	dest->stats.assists = sqlite3_column_int(statement, num++) + src->stats.assists;
-	dest->stats.defends = sqlite3_column_int(statement, num++) + src->stats.defends;
-	dest->stats.accuracy = (int)((((double)sqlite3_column_int(statement, num++)) * destProportion) + (((double)src->stats.accuracy) * srcProportion));
-	dest->stats.airs = sqlite3_column_int(statement, num++) + src->stats.airs;
-	dest->stats.teamKills = sqlite3_column_int(statement, num++) + src->stats.teamKills;
-	dest->stats.takes = sqlite3_column_int(statement, num++) + src->stats.takes;
-	dest->stats.pits = sqlite3_column_int(statement, num++) + src->stats.pits;
-	dest->stats.pitted = sqlite3_column_int(statement, num++) + src->stats.pitted;
-	dest->stats.damageDealtTotal = sqlite3_column_int(statement, num++) + src->stats.damageDealtTotal;
-	dest->stats.flagCarrierDamageDealtTotal = sqlite3_column_int(statement, num++) + src->stats.flagCarrierDamageDealtTotal;
-	dest->stats.clearDamageDealtTotal = sqlite3_column_int(statement, num++) + src->stats.clearDamageDealtTotal;
-	dest->stats.otherDamageDealtTotal = sqlite3_column_int(statement, num++) + src->stats.otherDamageDealtTotal;
-	dest->stats.damageTakenTotal = sqlite3_column_int(statement, num++) + src->stats.damageTakenTotal;
-	dest->stats.flagCarrierDamageTakenTotal = sqlite3_column_int(statement, num++) + src->stats.flagCarrierDamageTakenTotal;
-	dest->stats.clearDamageTakenTotal = sqlite3_column_int(statement, num++) + src->stats.clearDamageTakenTotal;
-	dest->stats.otherDamageTakenTotal = sqlite3_column_int(statement, num++) + src->stats.otherDamageTakenTotal;
-	dest->stats.fcKills = sqlite3_column_int(statement, num++) + src->stats.fcKills;
-	dest->stats.fcKillEfficiency = sqlite3_column_int(statement, num/*++*/);
-	dest->impliedFcKillsReturned = (int)round((double)dest->stats.fcKillEfficiency / 100.0);
-	if (dest->stats.fcKills > 0 && src->stats.fcKills > 0) {
-		int totalFcKills = dest->stats.fcKills + src->stats.fcKills;
-		int totalImpliedFcKillsReturned = dest->impliedFcKillsReturned + src->impliedFcKillsReturned;
-		dest->stats.fcKillEfficiency = (int)(((double)totalImpliedFcKillsReturned) / ((double)totalFcKills) * 100.0);
-	}
-	else if (dest->stats.fcKills > 0) {
-	}
-	else if (src->stats.fcKills > 0) {
-		dest->stats.fcKillEfficiency = src->stats.fcKillEfficiency;
-	}
-	else {
-		dest->fcKillEfficiencyIsNull = qtrue;
-	}
-	++num;
-	dest->stats.rets = sqlite3_column_int(statement, num++) + src->stats.rets;
-	dest->stats.selfkills = sqlite3_column_int(statement, num++) + src->stats.selfkills;
-	dest->stats.totalFlagHold = sqlite3_column_int(statement, num++) + src->stats.totalFlagHold;
-	dest->stats.longestFlagHold = sqlite3_column_int(statement, num++);
-	if (src->stats.longestFlagHold > dest->stats.longestFlagHold)
-		dest->stats.longestFlagHold = src->stats.longestFlagHold;
-	dest->stats.averageSpeed = (int)((((double)sqlite3_column_int(statement, num++)) * destProportion) + (((double)src->stats.averageSpeed) * srcProportion));
-	dest->stats.displacementMs = sqlite3_column_int(statement, num++); // actually top speed
-	if (src->stats.displacementMs > dest->stats.displacementMs)
-		dest->stats.displacementMs = src->stats.displacementMs;
-	if (sqlite3_column_type(statement, num/*++*/) != SQLITE_NULL) {
-		dest->stats.boonPickups = sqlite3_column_int(statement, num++);
-	}
-	else {
-		dest->boonIsNull = qtrue;
-	}
-	if (src->boonIsNull)
-		dest->boonIsNull = qtrue; // sanity check
-	++num;
-	dest->stats.push = sqlite3_column_int(statement, num++) + src->stats.push;
-	dest->stats.pull = sqlite3_column_int(statement, num++) + src->stats.pull;
-	dest->stats.healed = sqlite3_column_int(statement, num++) + src->stats.healed;
-	dest->stats.energizedAlly = sqlite3_column_int(statement, num++) + src->stats.energizedAlly;
-	if (sqlite3_column_type(statement, num/*++*/) != SQLITE_NULL) {
-		dest->stats.energizeEfficiency = sqlite3_column_int(statement, num/*++*/);
-	}
-	else {
-		dest->teEfficiencyIsNull = qtrue;
-	}
-	if (dest->teEfficiencyIsNull && src->teEfficiencyIsNull) { // no te in either
-
-	}
-	else if (!dest->teEfficiencyIsNull && !src->teEfficiencyIsNull) { // te in both
-		dest->stats.fcKillEfficiency = (int)((((double)dest->stats.fcKillEfficiency) * destProportion) + (((double)src->stats.fcKillEfficiency) * srcProportion));
-	}
-	else if (src->teEfficiencyIsNull) { // only te in dest
-	}
-	else if (dest->teEfficiencyIsNull) { // only te in src
-		dest->stats.fcKillEfficiency = src->stats.fcKillEfficiency;
-	}
-	++num;
-	dest->stats.energizedEnemy = sqlite3_column_int(statement, num++) + src->stats.energizedEnemy;
-	dest->stats.absorbed = sqlite3_column_int(statement, num++) + src->stats.absorbed;
-	dest->stats.protDamageAvoided = sqlite3_column_int(statement, num++) + src->stats.protDamageAvoided;
-	dest->stats.protTimeUsed = sqlite3_column_int(statement, num++) + src->stats.protTimeUsed;
-	dest->stats.rageTimeUsed = sqlite3_column_int(statement, num++) + src->stats.rageTimeUsed;
-	dest->stats.drain = sqlite3_column_int(statement, num++) + src->stats.drain;
-	dest->stats.gotDrained = sqlite3_column_int(statement, num++) + src->stats.gotDrained;
-	dest->stats.regionPercent[CTFREGION_FLAGSTAND] = (int)((((double)sqlite3_column_int(statement, num++)) * destProportion) + (((double)src->stats.regionPercent[CTFREGION_FLAGSTAND]) * srcProportion));
-	dest->stats.regionPercent[CTFREGION_BASE] = (int)((((double)sqlite3_column_int(statement, num++)) * destProportion) + (((double)src->stats.regionPercent[CTFREGION_BASE]) * srcProportion));
-	dest->stats.regionPercent[CTFREGION_MID] = (int)((((double)sqlite3_column_int(statement, num++)) * destProportion) + (((double)src->stats.regionPercent[CTFREGION_MID]) * srcProportion));
-	dest->stats.regionPercent[CTFREGION_ENEMYBASE] = (int)((((double)sqlite3_column_int(statement, num++)) * destProportion) + (((double)src->stats.regionPercent[CTFREGION_ENEMYBASE]) * srcProportion));
-	dest->stats.regionPercent[CTFREGION_ENEMYFLAGSTAND] = (int)((((double)sqlite3_column_int(statement, num++)) * destProportion) + (((double)src->stats.regionPercent[CTFREGION_ENEMYFLAGSTAND]) * srcProportion));
-	dest->stats.gotEnergizedByAlly = sqlite3_column_int(statement, num++) + src->stats.gotEnergizedByAlly;
-
-	// write the merged record to db
-	trap_sqlite3_reset(statement);
-	rc = trap_sqlite3_prepare_v2(dbPtr, sqlUpdateSwap, -1, &statement, 0);
-	num = 1;
-	sqlite3_bind_int(statement, num++, totalDuration);
-	sqlite3_bind_text(statement, num++, dest->stats.name, -1, SQLITE_STATIC);
-	sqlite3_bind_int(statement, num++, dest->stats.finalPosition);
-	sqlite3_bind_int(statement, num++, dest->stats.captures);
-	sqlite3_bind_int(statement, num++, dest->stats.assists);
-	sqlite3_bind_int(statement, num++, dest->stats.defends);
-	sqlite3_bind_int(statement, num++, dest->stats.accuracy);
-	sqlite3_bind_int(statement, num++, dest->stats.airs);
-	sqlite3_bind_int(statement, num++, dest->stats.teamKills);
-	sqlite3_bind_int(statement, num++, dest->stats.takes);
-	sqlite3_bind_int(statement, num++, dest->stats.pits);
-	sqlite3_bind_int(statement, num++, dest->stats.pitted);
-	sqlite3_bind_int(statement, num++, dest->stats.damageDealtTotal);
-	sqlite3_bind_int(statement, num++, dest->stats.flagCarrierDamageDealtTotal);
-	sqlite3_bind_int(statement, num++, dest->stats.clearDamageDealtTotal);
-	sqlite3_bind_int(statement, num++, dest->stats.otherDamageDealtTotal);
-	sqlite3_bind_int(statement, num++, dest->stats.damageTakenTotal);
-	sqlite3_bind_int(statement, num++, dest->stats.flagCarrierDamageTakenTotal);
-	sqlite3_bind_int(statement, num++, dest->stats.clearDamageTakenTotal);
-	sqlite3_bind_int(statement, num++, dest->stats.otherDamageTakenTotal);
-	sqlite3_bind_int(statement, num++, dest->stats.fcKills);
-	if (!dest->fcKillEfficiencyIsNull)
-		sqlite3_bind_int(statement, num++, dest->stats.fcKillEfficiency);
-	else
-		sqlite3_bind_null(statement, num++);
-	sqlite3_bind_int(statement, num++, dest->stats.rets);
-	sqlite3_bind_int(statement, num++, dest->stats.selfkills);
-	sqlite3_bind_int(statement, num++, dest->stats.totalFlagHold);
-	sqlite3_bind_int(statement, num++, dest->stats.longestFlagHold);
-	sqlite3_bind_int(statement, num++, dest->stats.averageSpeed);
-	sqlite3_bind_int(statement, num++, dest->stats.displacementMs); // actually top speed
-	if (!dest->boonIsNull)
-		sqlite3_bind_int(statement, num++, dest->stats.boonPickups);
-	else
-		sqlite3_bind_null(statement, num++);
-	sqlite3_bind_int(statement, num++, dest->stats.push);
-	sqlite3_bind_int(statement, num++, dest->stats.pull);
-	sqlite3_bind_int(statement, num++, dest->stats.healed);
-	sqlite3_bind_int(statement, num++, dest->stats.energizedAlly);
-	if (!dest->teEfficiencyIsNull)
-		sqlite3_bind_int(statement, num++, dest->stats.energizeEfficiency);
-	else
-		sqlite3_bind_null(statement, num++);
-	sqlite3_bind_int(statement, num++, dest->stats.energizedEnemy);
-	sqlite3_bind_int(statement, num++, dest->stats.absorbed);
-	sqlite3_bind_int(statement, num++, dest->stats.protDamageAvoided);
-	sqlite3_bind_int(statement, num++, dest->stats.protTimeUsed / 1000);
-	sqlite3_bind_int(statement, num++, dest->stats.rageTimeUsed / 1000);
-	sqlite3_bind_int(statement, num++, dest->stats.drain);
-	sqlite3_bind_int(statement, num++, dest->stats.gotDrained);
-	qboolean hasValidRegions = qfalse;
-	for (ctfRegion_t r = CTFREGION_FLAGSTAND; r <= CTFREGION_ENEMYFLAGSTAND; r++)
-		if (dest->stats.regionPercent[r]) { hasValidRegions = qtrue; break; }
-	if (hasValidRegions) {
-		sqlite3_bind_int(statement, num++, dest->stats.regionPercent[CTFREGION_FLAGSTAND]);
-		sqlite3_bind_int(statement, num++, dest->stats.regionPercent[CTFREGION_BASE]);
-		sqlite3_bind_int(statement, num++, dest->stats.regionPercent[CTFREGION_MID]);
-		sqlite3_bind_int(statement, num++, dest->stats.regionPercent[CTFREGION_ENEMYBASE]);
-		sqlite3_bind_int(statement, num++, dest->stats.regionPercent[CTFREGION_ENEMYFLAGSTAND]);
-	}
-	else {
-		sqlite3_bind_null(statement, num++);
-		sqlite3_bind_null(statement, num++);
-		sqlite3_bind_null(statement, num++);
-		sqlite3_bind_null(statement, num++);
-		sqlite3_bind_null(statement, num++);
-	}
-	sqlite3_bind_int(statement, num++, dest->stats.gotEnergizedByAlly);
-	sqlite3_bind_int(statement, num++, dest->stats.grips);
-	sqlite3_bind_int(statement, num++, dest->stats.gotGripped);
-	sqlite3_bind_int(statement, num++, dest->stats.darkPercent);
-	sqlite3_bind_int(statement, num++, dest->recordId);
-	rc = trap_sqlite3_step(statement);
-	if (rc != SQLITE_DONE) {
-		Com_Printf("Error updating record.\n");
-		trap_sqlite3_finalize(statement);
-		ListClear(&swapDataList);
-		return qfalse;
-	}
-
-	// finally, delete the old one
-	trap_sqlite3_reset(statement);
-	rc = trap_sqlite3_prepare_v2(dbPtr, sqlDeleteSwap, -1, &statement, 0);
-	sqlite3_bind_int(statement, 1, recordId);
-	rc = trap_sqlite3_step(statement);
-
+	sqlite3_bind_int(statement, 1, param1);
+	if (sqlite3_bind_parameter_count(statement) > 1)
+		sqlite3_bind_int(statement, 2, param2);
+	const int rc = trap_sqlite3_step(statement);
+	const int changes = sqlite3_changes(dbPtr);
 	trap_sqlite3_finalize(statement);
-	ListClear(&swapDataList);
-	if (rc == SQLITE_DONE)
-		return qtrue;
-	Com_Printf("Error deleting old record.\n");
-	return qfalse;
+	return rc == SQLITE_DONE && changes == 1;
+}
+
+// sets a record to a position, merging it into the player's record at that position in the same pug if there is one.
+// with a nonzero expectedMatchId, records that belong to any other pug are left alone
+fixSwapResult_t G_DBFixSwap_Fix(int recordId, int newPos, int64_t expectedMatchId) {
+	sqlite3_stmt *statement;
+	trap_sqlite3_prepare_v2(dbPtr, sqlGetSwapRecord, -1, &statement, 0);
+	sqlite3_bind_int(statement, 1, recordId);
+	if (trap_sqlite3_step(statement) != SQLITE_ROW) {
+		trap_sqlite3_finalize(statement);
+		return FIXSWAP_NOTFOUND;
+	}
+	const int64_t matchId = sqlite3_column_int64(statement, 0);
+	const int sessionId = sqlite3_column_int(statement, 1);
+	const int team = sqlite3_column_int(statement, 2);
+	const int oldPos = sqlite3_column_int(statement, 3);
+	trap_sqlite3_finalize(statement);
+
+	if (expectedMatchId && matchId != expectedMatchId)
+		return FIXSWAP_WRONGMATCH;
+	if (oldPos == newPos)
+		return FIXSWAP_ALREADY;
+
+	int mergeInto = 0;
+	trap_sqlite3_prepare_v2(dbPtr, sqlGetSwapMergeTarget, -1, &statement, 0);
+	sqlite3_bind_int64(statement, 1, matchId);
+	sqlite3_bind_int(statement, 2, sessionId);
+	sqlite3_bind_int(statement, 3, team);
+	sqlite3_bind_int(statement, 4, newPos);
+	sqlite3_bind_int(statement, 5, recordId);
+	if (trap_sqlite3_step(statement) == SQLITE_ROW)
+		mergeInto = sqlite3_column_int(statement, 0);
+	trap_sqlite3_finalize(statement);
+
+	if (!mergeInto)
+		return SwapUpdateOneRow(sqlSetSwapPos, newPos, recordId) ? FIXSWAP_OK : FIXSWAP_ERROR;
+
+	if (trap_sqlite3_exec(dbPtr, "SAVEPOINT fixswap;", NULL, NULL, NULL) != SQLITE_OK)
+		return FIXSWAP_ERROR;
+	const qboolean ok = SwapUpdateOneRow(sqlMergeSwapRecords, mergeInto, recordId) && SwapUpdateOneRow(sqlDeleteSwapRecord, recordId, 0);
+	if (!ok)
+		trap_sqlite3_exec(dbPtr, "ROLLBACK TO fixswap;", NULL, NULL, NULL);
+	trap_sqlite3_exec(dbPtr, "RELEASE fixswap;", NULL, NULL, NULL);
+	return ok ? FIXSWAP_OK : FIXSWAP_ERROR;
 }
 
 // some stats are grouped by alias, so they need to be recalculated when an alias changes

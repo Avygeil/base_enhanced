@@ -51,6 +51,7 @@
     <ClInclude Include="g_thread.h" />
     <ClInclude Include="g_public.h" />
     <ClInclude Include="g_team.h" />
+    <ClInclude Include="g_ctfpos.h" />
     <ClInclude Include="g_tick.h" />
     <ClInclude Include="holocronicons.h" />
     <ClInclude Include="interpreter.h" />
@@ -137,6 +138,7 @@
     <ClCompile Include="g_migrate.c" />
     <ClCompile Include="g_multispec.c" />
     <ClCompile Include="g_specbatch.c" />
+    <ClCompile Include="g_ctfpos.c" />
     <ClCompile Include="g_tick.c" />
     <ClCompile Include="g_ticktest.c" />
     <ClCompile Include="g_timer.c" />

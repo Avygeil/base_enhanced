@@ -1453,7 +1453,7 @@ void Svcmd_Tier_f(void) {
 static void PrintFixSwapHelp(void) {
 	Com_Printf(	"Usage:\n"
 				"fixswap list                  - lists pugs where someone has played more than one position\n"
-				"fixswap fix [record #] [pos]  - set a record to, or merges it into, a specified position\n"
+				"fixswap fix [record #] [pos] [match #]  - set a record to, or merges it into, a specified position (with a match #, only if the record belongs to it)\n"
 	);
 }
 
@@ -1491,13 +1491,29 @@ void Svcmd_FixSwap_f(void) {
 			return;
 		}
 
-		if (G_DBFixSwap_Fix(recordId, pos)) {
-			Com_Printf("Successful.\n");
+		int64_t matchId = 0;
+		if (trap_Argc() > 4) {
+			char arg4[MAX_STRING_CHARS] = { 0 };
+			trap_Argv(4, arg4, sizeof(arg4));
+			matchId = strtoll(arg4, NULL, 10);
+			if (matchId <= 0) {
+				PrintFixSwapHelp();
+				return;
+			}
+		}
+
+		switch (G_DBFixSwap_Fix(recordId, pos, matchId)) {
+		case FIXSWAP_OK:
+			Com_Printf("Record %d: set to %s.\n", recordId, NameForPos(pos));
 			if (G_DBGetMetadataInteger("shouldReloadPlayerPugStats") != 2)
 				G_DBSetMetadata("shouldReloadPlayerPugStats", "1");
-		}
-		else {
-			Com_Printf("Failed!\n");
+			G_DBSetMetadata("shouldReloadMostPlayed", "1");
+			G_DBSetMetadata("shouldReloadTtlHold", "1");
+			break;
+		case FIXSWAP_NOTFOUND: Com_Printf("Record %d: skipped, no such record.\n", recordId); break;
+		case FIXSWAP_WRONGMATCH: Com_Printf("Record %d: skipped, it belongs to another match.\n", recordId); break;
+		case FIXSWAP_ALREADY: Com_Printf("Record %d: skipped, already %s.\n", recordId, NameForPos(pos)); break;
+		default: Com_Printf("^1Record %d: failed!^7\n", recordId); break;
 		}
 	}
 	else {
@@ -4453,25 +4469,7 @@ void Svcmd_Session_f( void ) {
 			if ( G_LinkAccountToSession( client->session, acc.ptr ) ) {
 				client->sess.verifiedByVerifyCommand = qfalse;
 
-				if (g_gametype.integer == GT_CTF) {
-					char posBuf[8] = { 0 };
-					G_DBGetMetadata(va("remindpos_account_%d", acc.ptr->id), posBuf, sizeof(posBuf));
-					if (posBuf[0]) {
-						int pos = atoi(posBuf);
-						assert(pos >= CTFPOSITION_BASE && pos <= CTFPOSITION_OFFENSE);
-						Com_DebugPrintf("Restored client %d position %d from database\n", client - level.clients, pos);
-						client->sess.remindPositionOnMapChange.pos = pos;
-						client->sess.remindPositionOnMapChange.valid = qtrue;
-						if (client->stats)
-							client->stats->remindedPosition = pos;
-						switch (pos) {
-						case CTFPOSITION_BASE: client->sess.remindPositionOnMapChange.score = 8000; break;
-						case CTFPOSITION_CHASE: client->sess.remindPositionOnMapChange.score = 4000; break;
-						case CTFPOSITION_OFFENSE: client->sess.remindPositionOnMapChange.score = 1000; break;
-						default: assert(qfalse);
-						}
-					}
-				}
+				RestoreRemindedPosition(client);
 
 				G_Printf( "Client session successfully linked to account '%s' (id: %d)\n", acc.ptr->name, acc.ptr->id );
 				if (level.pause.state != PAUSE_NONE)
@@ -5081,28 +5079,13 @@ static void Svcmd_SetPos_f(void) {
 	assert(ent && ent->client);
 
 	if (pos == CTFPOSITION_UNKNOWN) {
-		memset(&ent->client->sess.remindPositionOnMapChange, 0, sizeof(ent->client->sess.remindPositionOnMapChange));
+		ResetRemindedPosition(ent->client);
 		ClientUserinfoChanged(clientNum);
 		Com_Printf("Reset client %d (%s)'s current position.\n", clientNum, ent->client->pers.netname);
-
-		if (ent->client->account)
-			G_DBDeleteMetadata(va("remindpos_account_%d", ent->client->account->id));
 		return;
 	}
 
-	ent->client->sess.remindPositionOnMapChange.pos = pos;
-	ent->client->sess.remindPositionOnMapChange.valid = qtrue;
-	if (ent->client->stats)
-		ent->client->stats->remindedPosition = pos;
-	switch (pos) {
-	case CTFPOSITION_BASE: ent->client->sess.remindPositionOnMapChange.score = 8000; break;
-	case CTFPOSITION_CHASE: ent->client->sess.remindPositionOnMapChange.score = 4000; break;
-	case CTFPOSITION_OFFENSE: ent->client->sess.remindPositionOnMapChange.score = 1000; break;
-	default: assert(qfalse);
-	}
-	
-	if (ent->client->account)
-		G_DBSetMetadata(va("remindpos_account_%d", ent->client->account->id), va("%d", pos));
+	SetRemindedPosition(ent->client, pos, DefaultScoreForPosition(pos), qfalse);
 
 	ClientUserinfoChanged(clientNum);
 	Com_Printf("Changed client %d (%s)'s current position to %s.\n", clientNum, ent->client->pers.netname, NameForPos(pos));

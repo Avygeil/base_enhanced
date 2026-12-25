@@ -5627,25 +5627,7 @@ void RestoreDisconnectedPlayerData(gentity_t *ent) {
 	if (!ent || !ent->client)
 		return;
 
-	if (ent->client->account && g_gametype.integer == GT_CTF) {
-		char posBuf[8] = { 0 };
-		G_DBGetMetadata(va("remindpos_account_%d", ent->client->account->id), posBuf, sizeof(posBuf));
-		if (posBuf[0]) {
-			int pos = atoi(posBuf);
-			assert(pos >= CTFPOSITION_BASE && pos <= CTFPOSITION_OFFENSE);
-			Com_DebugPrintf("Restored client %d position %d from database\n", ent - g_entities, pos);
-			ent->client->sess.remindPositionOnMapChange.pos = pos;
-			ent->client->sess.remindPositionOnMapChange.valid = qtrue;
-			if (ent->client->stats)
-				ent->client->stats->remindedPosition = pos;
-			switch (pos) {
-			case CTFPOSITION_BASE: ent->client->sess.remindPositionOnMapChange.score = 8000; break;
-			case CTFPOSITION_CHASE: ent->client->sess.remindPositionOnMapChange.score = 4000; break;
-			case CTFPOSITION_OFFENSE: ent->client->sess.remindPositionOnMapChange.score = 1000; break;
-			default: assert(qfalse);
-			}
-		}
-	}
+	RestoreRemindedPosition(ent->client);
 
 #ifdef _DEBUG
 	if (!z_debugPause.integer)

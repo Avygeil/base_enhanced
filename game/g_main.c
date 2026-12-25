@@ -3945,7 +3945,7 @@ void BeginIntermission(void) {
 	// send the current scoring to all clients
 	SendScoreboardMessageToAllClients();
 
-	FinalizeCTFPositions();
+	SettleCTFPositions();
 	CheckAccountsOfOldBlocks(-1);
 
 	const int statsBufSize = 65536;
@@ -8009,6 +8009,7 @@ void G_RunFrame( int levelTime ) {
 			else if (numIngame == 8 && g_assignMissingCtfPos.integer && g_gametype.integer == GT_CTF) {
 				// if 8 ingame and 7 of them have reminded pos, give reminded pos to the last guy
 				int numWithRemindedPos[TEAM_NUM_TEAMS] = { 0 }, numBase[TEAM_NUM_TEAMS] = { 0 }, numChase[TEAM_NUM_TEAMS] = { 0 }, numOffense[TEAM_NUM_TEAMS] = { 0 };
+				qboolean teamHasDetectedPos[TEAM_NUM_TEAMS] = { qfalse };
 				gentity_t *ingameDudeWithoutRemindedPos = NULL;
 				for (int i = 0; i < MAX_CLIENTS; i++) {
 					gentity_t *thisEnt = &g_entities[i];
@@ -8021,6 +8022,8 @@ void G_RunFrame( int levelTime ) {
 					}
 
 					++numWithRemindedPos[thisEnt->client->sess.sessionTeam];
+					if (thisEnt->client->sess.remindPositionOnMapChange.detected)
+						teamHasDetectedPos[thisEnt->client->sess.sessionTeam] = qtrue;
 					switch (thisEnt->client->sess.remindPositionOnMapChange.pos) {
 					case CTFPOSITION_BASE: ++numBase[thisEnt->client->sess.sessionTeam]; break;
 					case CTFPOSITION_CHASE: ++numChase[thisEnt->client->sess.sessionTeam]; break;
@@ -8044,22 +8047,10 @@ void G_RunFrame( int levelTime ) {
 						Com_Printf("g_assignMissingCtfPos: assigned missing position %s to client %d (%s)\n",
 							NameForPos(newPos), ingameDudeWithoutRemindedPos - g_entities, ingameDudeWithoutRemindedPos->client->pers.netname);
 
-						int score;
-						switch (newPos) {
-						case CTFPOSITION_BASE: score = 8000; break;
-						case CTFPOSITION_CHASE: score = 4000; break;
-						case CTFPOSITION_OFFENSE: score = 1000; break;
-						}
-						ingameDudeWithoutRemindedPos->client->sess.remindPositionOnMapChange.score = score;
+						const int score = DefaultScoreForPosition(newPos);
 						if (!level.wasRestarted)
 							ingameDudeWithoutRemindedPos->client->ps.persistant[PERS_SCORE] = score;
-						ingameDudeWithoutRemindedPos->client->sess.remindPositionOnMapChange.pos = newPos;
-						ingameDudeWithoutRemindedPos->client->sess.remindPositionOnMapChange.valid = qtrue;
-						if (ingameDudeWithoutRemindedPos->client->stats)
-							ingameDudeWithoutRemindedPos->client->stats->remindedPosition = newPos;
-
-						if (ingameDudeWithoutRemindedPos->client->account)
-							G_DBSetMetadata(va("remindpos_account_%d", ingameDudeWithoutRemindedPos->client->account->id), va("%d", newPos));
+						SetRemindedPosition(ingameDudeWithoutRemindedPos->client, newPos, score, teamHasDetectedPos[ingameDudeWithoutRemindedPos->client->sess.sessionTeam]);
 
 						// refreshing clientinfo here generally shouldn't be a lag issue because
 						// it's unlikely the subbing guy would sub in and everyone starts playing that fast
@@ -8093,17 +8084,7 @@ void G_RunFrame( int levelTime ) {
 
 							int pos = DetermineCTFPosition(thisEnt->client->stats, qtrue);
 
-							thisEnt->client->sess.remindPositionOnMapChange.pos = pos;
-							if (thisEnt->client->stats)
-								thisEnt->client->stats->remindedPosition = pos;
-							thisEnt->client->sess.remindPositionOnMapChange.valid = qtrue;
-							switch (pos) {
-							case CTFPOSITION_BASE: thisEnt->client->sess.remindPositionOnMapChange.score = 8000; break;
-							case CTFPOSITION_CHASE: thisEnt->client->sess.remindPositionOnMapChange.score = 4000; break;
-							case CTFPOSITION_OFFENSE: thisEnt->client->sess.remindPositionOnMapChange.score = 1000; break;
-							}
-							if (thisEnt->client->account)
-								G_DBSetMetadata(va("remindpos_account_%d", thisEnt->client->account->id), va("%d", pos));
+							SetRemindedPosition(thisEnt->client, pos, DefaultScoreForPosition(pos), qtrue);
 
 							ClientUserinfoChanged(i);
 							Com_Printf("g_assignMissingCtfPos: automatically set client %d (%s)'s current position to %s.\n", i, thisEnt->client->pers.netname, NameForPos(pos));

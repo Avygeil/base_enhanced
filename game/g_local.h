@@ -816,6 +816,7 @@ typedef struct {
 		qboolean	valid;
 		int			pos;
 		int			score;
+		qboolean	detected;
 	} remindPositionOnMapChange;
 
 	qboolean verifiedByVerifyCommand;
@@ -1147,14 +1148,8 @@ typedef struct {
 
 #ifdef DEBUG_CTF_POSITION_STATS
 #define CTFPOSITION_MINIMUM_SECONDS						(60) // 60 seconds minimum for pos detection
-#define CTFPOSITION_MINIMUM_SECONDS_LATEGAME				(60) // 60 seconds minimum for pos detection
-#define CTFPOSITION_LATEGAME_THRESHOLD_MILLISECONDS		(600000) // start using the lategame minimum after this long
-#define CTFPOSITION_NOSWAPS_THRESHOLD_MILLISECONDS		(1200000) // don't detect any swaps after this long
 #else
 #define CTFPOSITION_MINIMUM_SECONDS						(120) // 120 seconds minimum for pos detection
-#define CTFPOSITION_MINIMUM_SECONDS_LATEGAME				(240) // 240 seconds minimum for pos detection after a certain point in the game
-#define CTFPOSITION_LATEGAME_THRESHOLD_MILLISECONDS		(600000) // start using the lategame minimum after this long
-#define CTFPOSITION_NOSWAPS_THRESHOLD_MILLISECONDS		(1200000) // don't detect any swaps after this long
 #endif
 
 #ifdef DEBUG_CTF_POSITION_STATS
@@ -1235,6 +1230,11 @@ char *ColorForPos(ctfPosition_t pos);
 void SendMachineFriendlyStats(void);
 void RecalculateTeamBalance(void);
 ctfPosition_t GetRemindedPosOrDeterminedPos(gentity_t *ent);
+void SetRemindedPosition(gclient_t *client, ctfPosition_t pos, int score, qboolean detected);
+void RestoreRemindedPosition(gclient_t *client);
+void ResetRemindedPosition(gclient_t *client);
+int DefaultScoreForPosition(ctfPosition_t pos);
+void SettleCTFPositions(void);
 
 typedef struct {
 	node_t		node;
@@ -1332,12 +1332,12 @@ typedef struct {
 	int			numLocationSamplesWithoutFlag; // only counts 3+ seconds after spawning
 	int			msNotPaused; // all ms this player has been ingame for while not paused, regardless of afk/spawn times, etc. used to determine total ingame time
 	int			numLocationSamplesRegardlessOfFlagHolding; // similar to msNotPaused but they can't be afk and only counts 3+ seconds after spawn
-	int			confirmedPositionBits; // list of all positions this person has ever played in this pug on this team
 
 	ctfPosition_t	lastPosition; // may be valid or unknown
 	ctfPosition_t	finalPosition; // set only when confirmed; overrides everything else if set
 
 	ctfPosition_t	remindedPosition; // new change to just use the guy's assigned position
+	qboolean		remindedPositionDetected; // worked out from stats, not assigned by teamgen or an admin
 
 	int			lastTickIngameTime; // the last time they were ingame and it wasn't paused
 

@@ -411,7 +411,14 @@ void G_DBGetPlayerRatings(void);
 qboolean G_DBGetWinrateSince(const char *name, const int accountId, const ctfPosition_t pos, const char *daysStr, const int raterClientNum);
 
 void G_DBFixSwap_List(void);
-qboolean G_DBFixSwap_Fix(int recordId, int newPos);
+typedef enum {
+	FIXSWAP_OK = 0,
+	FIXSWAP_NOTFOUND,
+	FIXSWAP_WRONGMATCH,
+	FIXSWAP_ALREADY,
+	FIXSWAP_ERROR
+} fixSwapResult_t;
+fixSwapResult_t G_DBFixSwap_Fix(int recordId, int newPos, int64_t expectedMatchId);
 
 typedef struct {
 	node_t		node;

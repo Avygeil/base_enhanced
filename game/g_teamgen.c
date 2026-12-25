@@ -8941,12 +8941,7 @@ void ActivateTeamsProposal(permutationOfTeams_t *permutation) {
 			if (ent->client->sess.sessionTeam != destinationTeam)
 				actuallyChangedTeam[j] = qtrue;
 
-			ent->client->sess.remindPositionOnMapChange.valid = qtrue;
-			ent->client->sess.remindPositionOnMapChange.pos = pos;
-			ent->client->sess.remindPositionOnMapChange.score = score;
-			if (ent->client->stats)
-				ent->client->stats->remindedPosition = pos;
-			G_DBSetMetadata(va("remindpos_account_%d", accountNum), va("%d", pos));
+			SetRemindedPosition(ent->client, pos, score, qfalse);
 
 			G_SetRaceMode(ent, qfalse);
 			if (ent->client->sess.canJoin) {
