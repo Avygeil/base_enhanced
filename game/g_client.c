@@ -3624,6 +3624,19 @@ void ClientBegin( int clientNum, qboolean allowTeamReset ) {
 			client->sess.canJoin = qtrue; // assume anyone with an account can join
 		RestoreDisconnectedPlayerData(ent);
 	}
+#ifdef NEWMOD_SUPPORT
+	// authenticated on another region, but still loading when the server migrated here
+	else if (!(ent->r.svFlags & SVF_BOT)
+		&& !client->session
+		&& client->pers.connected == CON_CONNECTING
+		&& client->sess.auth == AUTHENTICATED)
+	{
+		G_InitClientSession(client);
+		G_InitClientAccount(client);
+		G_InitClientRaceRecordsCache(client);
+		G_InitClientAimRecordsCache(client);
+	}
+#endif
 
 	if ((ent->r.svFlags & SVF_BOT) && !client->stats)
 		InitClientStats(client);

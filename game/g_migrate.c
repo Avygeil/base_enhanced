@@ -33,7 +33,7 @@ static int g_migrateFreezeDeadline = 0;
 static int g_migrateLiftGraceUntil[MAX_CLIENTS];
 
 #define BE_MIGRATE_MAGIC          0x474D4542u /* "BEMG" */
-#define BE_MIGRATE_VERSION        3u
+#define BE_MIGRATE_VERSION        4u
 #define BE_MIGRATE_MAX_ITEMS      128
 #define BE_MIGRATE_MAX_DROPPED    16
 #define BE_MIGRATE_MAX_MOVERS     256
@@ -249,6 +249,7 @@ typedef struct beMigrateState_s {
 	unsigned int		version;
 	int					levelTime;
 	int					startTime;
+	int					matchInfoStart;		/* unix time in CS_MATCHINFO */
 	int					warmupTime;
 	qboolean			overtime;
 	qboolean			wasRestarted;
@@ -697,6 +698,7 @@ void Svcmd_MigrateSave_f( void ) {
 	st.version = BE_MIGRATE_VERSION;
 	st.levelTime = level.time;
 	st.startTime = level.startTime;
+	st.matchInfoStart = G_MatchInfoStart();
 	st.warmupTime = level.warmupTime;
 	st.overtime = level.overtime;
 	st.wasRestarted = level.wasRestarted;
@@ -1117,7 +1119,8 @@ void Svcmd_MigratePreSession_f( void ) {
 	G_Printf( "be_migrate_presession: loaded session.dat\n" );
 }
 
-void Svcmd_MigrateLoad_f( void ) {
+// false: the state could not be read and nothing was restored
+qboolean Svcmd_MigrateLoad_f( void ) {
 	static beMigrateState_t st;
 	char filename[MAX_QPATH];
 	fileHandle_t f;
@@ -1136,7 +1139,7 @@ void Svcmd_MigrateLoad_f( void ) {
 		g_inMigrateImport = qfalse;
 		G_Printf( "be_migrate_load: cannot read %s (size=%d, expected=%d)\n",
 			filename, fileSize, (int)sizeof( st ) );
-		return;
+		return qfalse;
 	}
 	trap_FS_Read( &st, sizeof( st ), f );
 	trap_FS_FCloseFile( f );
@@ -1144,7 +1147,7 @@ void Svcmd_MigrateLoad_f( void ) {
 	if ( st.magic != BE_MIGRATE_MAGIC || st.version != BE_MIGRATE_VERSION ) {
 		g_inMigrateImport = qfalse;
 		G_Printf( "be_migrate_load: bad magic/version in %s\n", filename );
-		return;
+		return qfalse;
 	}
 
 	dt = level.time - st.levelTime;
@@ -1915,6 +1918,7 @@ void Svcmd_MigrateLoad_f( void ) {
 
 	/* Sync HUD & vote configstrings */
 	trap_SetConfigstring( CS_LEVEL_START_TIME, va( "%i", level.startTime ) );
+	G_RestoreMatchInfo( st.matchInfoStart );
 	trap_SetConfigstring( CS_WARMUP, level.warmupTime ? va( "%i", level.warmupTime ) : "" );
 	trap_SetConfigstring( CS_INTERMISSION, level.intermissiontime > 0 ? "1" : "0" );
 	if ( level.voteTime > 0 ) {
@@ -1942,4 +1946,5 @@ void Svcmd_MigrateLoad_f( void ) {
 	G_Printf( "be_migrate_load: restored game state from %s (dt=%dms, live=%d, pause=%d, scores=%d-%d, stats=%d)\n",
 		filename, dt, level.wasRestarted ? 1 : 0, level.pause.state,
 		level.teamScores[TEAM_RED], level.teamScores[TEAM_BLUE], st.numStats );
+	return qtrue;
 }

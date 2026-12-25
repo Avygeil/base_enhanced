@@ -2117,9 +2117,57 @@ void InitSlurs(void) {
 	Com_Printf("%d slurs loaded.\n", level.slurList.size);
 }
 
-// stamps the wall-clock start of the match into a configstring so that recordings carry it
+// two-letter code of the country the server is in, empty if unknown
+static void GetServerCountry(char *out, int outSize) {
+	static const struct { const char *region, *country; } regions[] = { // fly.io
+		{ "ams", "NL" }, { "arn", "SE" }, { "atl", "US" }, { "bog", "CO" }, { "bom", "IN" }, { "bos", "US" },
+		{ "cdg", "FR" }, { "den", "US" }, { "dfw", "US" }, { "ewr", "US" }, { "eze", "AR" }, { "fra", "DE" },
+		{ "gdl", "MX" }, { "gig", "BR" }, { "gru", "BR" }, { "hkg", "HK" }, { "iad", "US" }, { "jnb", "ZA" },
+		{ "lax", "US" }, { "lhr", "GB" }, { "mad", "ES" }, { "mia", "US" }, { "nrt", "JP" }, { "ord", "US" },
+		{ "otp", "RO" }, { "phx", "US" }, { "qro", "MX" }, { "scl", "CL" }, { "sea", "US" }, { "sin", "SG" },
+		{ "sjc", "US" }, { "syd", "AU" }, { "waw", "PL" }, { "yul", "CA" }, { "yyz", "CA" },
+	};
+	char region[16] = { 0 }, forced[16] = { 0 };
+
+	trap_Cvar_VariableStringBuffer("sv_migrateRegion", region, sizeof(region));
+	trap_Cvar_VariableStringBuffer("sv_country", forced, sizeof(forced));
+	if (region[0] && !forced[0]) {
+		// a server that moves between regions keeps its address, so the region says where it is
+		const char *country = "";
+		int i;
+		for (i = 0; i < (int)(sizeof(regions) / sizeof(regions[0])); i++) {
+			if (!Q_stricmp(regions[i].region, region)) {
+				country = regions[i].country;
+				break;
+			}
+		}
+		trap_Cvar_Set("sv_countryCode", country); // the engine's server info replies use it too
+	}
+	trap_Cvar_VariableStringBuffer("sv_countryCode", out, outSize);
+}
+
+static void WriteMatchInfo(int start) {
+	char country[8] = { 0 };
+
+	GetServerCountry(country, sizeof(country));
+	trap_SetConfigstring(CS_MATCHINFO, va("\\rst\\%d\\rnd\\%d%s%s", start, 1, country[0] ? "\\cc\\" : "", country));
+}
+
+// stamps the wall-clock start of the match and the server's country into a configstring so that recordings carry them
 void G_SetMatchInfo(void) {
-	trap_SetConfigstring(CS_MATCHINFO, va("\\rst\\%d\\rnd\\%d", (int)time(NULL), 1));
+	WriteMatchInfo((int)time(NULL));
+}
+
+int G_MatchInfoStart(void) {
+	char matchInfo[MAX_INFO_STRING] = { 0 };
+
+	trap_GetConfigstring(CS_MATCHINFO, matchInfo, sizeof(matchInfo));
+	return atoi(Info_ValueForKey(matchInfo, "rst"));
+}
+
+// after a move to another region: the match start from before it, this region's country
+void G_RestoreMatchInfo(int start) {
+	WriteMatchInfo(start > 0 ? start : (int)time(NULL));
 }
 
 
@@ -2643,7 +2691,9 @@ void G_ShutdownGame( int restart ) {
 	}
 
 	// write all the client session data so we can get it back
-	G_WriteSessionData();
+	// (on a migration standby, session.dat is the other region's and still has to be read)
+	if ( !trap_Cvar_VariableIntegerValue( "sv_migrateStandby" ) )
+		G_WriteSessionData();
 
 	// save accounts and sessions cache
 	G_SaveAccountsCache();

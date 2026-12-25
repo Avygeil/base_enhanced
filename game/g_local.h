@@ -3300,6 +3300,8 @@ void G_ApplyRaceBroadcastsToEvent( gentity_t *parent, gentity_t *ev );
 qboolean InstagibEnabled(void);
 int IsLivePug(int ofAtLeastThisMinutes);
 void G_SetMatchInfo(void);
+int G_MatchInfoStart(void);
+void G_RestoreMatchInfo(int start);
 
 typedef struct {
 	node_t			node;
@@ -3698,7 +3700,7 @@ void Svcmd_TickTest_f(void);
 extern qboolean g_inMigrateImport;
 void Svcmd_MigrateSave_f(void);
 void Svcmd_MigratePreSession_f(void);
-void Svcmd_MigrateLoad_f(void);
+qboolean Svcmd_MigrateLoad_f(void);
 void BE_MigrateFrame(void);
 void BE_MigrateOnClientThink(gentity_t *ent);
 void BE_MigrateOnClientDisconnect(int clientNum);

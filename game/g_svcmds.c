@@ -5898,8 +5898,7 @@ qboolean	ConsoleCommand( void ) {
 	}
 
 	if (!Q_stricmp(cmd, "be_migrate_load")) {
-		Svcmd_MigrateLoad_f();
-		return qtrue;
+		return Svcmd_MigrateLoad_f();
 	}
 
 	if (g_dedicated.integer) {
