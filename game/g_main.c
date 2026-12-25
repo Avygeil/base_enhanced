@@ -2186,16 +2186,20 @@ extern void G_LoadHelpFile( const char *filename );
 extern const char *G_GetArenaInfoByMap( char *map );
 extern qboolean doneSpawningBaseItems;
 
-// keeps serverinfo cvars the current gametype has no use for out of the serverinfo string,
-// which is short on room. their flags stay; an engine without sv_serverinfoHide ignores this
+// keeps serverinfo cvars that no client needs, or that the current gametype has no use for, out of the
+// serverinfo string, which is short on room. their flags stay; an engine without sv_serverinfoHide ignores this
 static void G_SetServerinfoHide( void ) {
 	char hide[MAX_STRING_CHARS] = { 0 };
+
+	// clients get by without these in every gametype
+	Q_strcat( hide, sizeof( hide ), "g_maxHolocronCarry g_privateDuel g_saberLocking bot_minplayers "
+		"sv_floodProtect sv_floodProtectSlow sv_minPing sv_maxPing sv_minRate sv_maxRate sv_autoDemo " );
 
 	if ( g_gametype.integer != GT_SIEGE )
 		Q_strcat( hide, sizeof( hide ), "g_siegeRespawn g_siegeTeamSwitch g_siegeTeam1 g_siegeTeam2 " );
 
 	if ( g_gametype.integer != GT_DUEL && g_gametype.integer != GT_POWERDUEL )
-		Q_strcat( hide, sizeof( hide ), "g_showDuelHealths " );
+		Q_strcat( hide, sizeof( hide ), "duel_fraglimit g_duelWeaponDisable g_showDuelHealths " );
 
 	trap_Cvar_Set( "sv_serverinfoHide", hide );
 }
