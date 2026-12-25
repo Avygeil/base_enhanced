@@ -861,7 +861,7 @@ void Svcmd_MigrateSave_f( void ) {
 			continue;
 		}
 		if ( ent->flags & FL_DROPPED_ITEM ) {
-			if ( ent->item->giType == IT_POWERUP && st.numDroppedPowerups < BE_MIGRATE_MAX_DROPPED ) {
+			if ( ent->item->giType == IT_POWERUP && !ent->takenHoldTime && st.numDroppedPowerups < BE_MIGRATE_MAX_DROPPED ) {
 				beMigrateDroppedPowerup_t *dp = &st.droppedPowerups[st.numDroppedPowerups++];
 				dp->powerupTag = ent->item->giTag;
 				dp->count = ent->count;
@@ -875,7 +875,7 @@ void Svcmd_MigrateSave_f( void ) {
 		if ( ent->item->giType == IT_TEAM ) {
 			continue;
 		}
-		if ( (ent->r.svFlags & SVF_NOCLIENT) && ent->nextthink > level.time && st.numHiddenItems < BE_MIGRATE_MAX_ITEMS ) {
+		if ( ( (ent->r.svFlags & SVF_NOCLIENT) || ent->takenHoldTime ) && ent->nextthink > level.time && st.numHiddenItems < BE_MIGRATE_MAX_ITEMS ) {
 			beMigrateItem_t *it = &st.hiddenItems[st.numHiddenItems++];
 			Q_strncpyz( it->classname, ent->classname, sizeof( it->classname ) );
 			VectorCopy( ent->s.origin, it->origin );

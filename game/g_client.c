@@ -5608,7 +5608,7 @@ qboolean IsDroppedBlueFlag(gentity_t *ent) {
 	return !!(ent && ent->item && ent->think == Team_DroppedFlagThink && ent->item->giType == IT_TEAM && ent->item->giTag == PW_BLUEFLAG);
 }
 static qboolean IsBoon(gentity_t *ent) {
-	return !!(ent && ent->item && !(ent->s.eFlags & EF_ITEMPLACEHOLDER) && ent->item->giType == IT_POWERUP && ent->item->giTag == PW_FORCE_BOON);
+	return !!(ent && ent->item && !(ent->s.eFlags & EF_ITEMPLACEHOLDER) && !ent->takenHoldTime && ent->item->giType == IT_POWERUP && ent->item->giTag == PW_FORCE_BOON);
 }
 void RestoreDisconnectedPlayerData(gentity_t *ent) {
 	if (!ent || !ent->client)

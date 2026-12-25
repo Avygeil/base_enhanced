@@ -5062,7 +5062,7 @@ void ClientThink_real( gentity_t *ent ) {
 					continue;
 
 				gentity_t *touchEnt = &g_entities[touchEntityNum];
-				if (touchEnt->touch != Touch_Item || !touchEnt->item)
+				if (touchEnt->touch != Touch_Item || !touchEnt->item || touchEnt->takenHoldTime)
 					continue;
 
 				pickupEnt = touchEnt;

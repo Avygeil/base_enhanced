@@ -6856,7 +6856,7 @@ void G_UpdateNonClientBroadcasts( gentity_t *self ) {
 
 		self->r.broadcastClients[1] |= level.racemodeClientMask; // by default, just hide to racers...
 
-		if ( self->s.eType == ET_PLAYER || self->s.eType == ET_ITEM ) {
+		if ( self->s.eType == ET_PLAYER || self->s.eType == ET_ITEM || self->takenHoldTime ) {
 			// ...and if this is a player or an item...
 			self->r.broadcastClients[1] &= level.racemodeClientsHidingIngameMask; // ...show it to racers who didn't disable seeing in game stuff...
 		}
@@ -7280,6 +7280,7 @@ void G_SayTo(gentity_t *ent, gentity_t *other, int mode, int color, const char *
 extern void G_TestLine(vec3_t start, vec3_t end, int color, int time);
 extern int forcePowerNeeded[NUM_FORCE_POWER_LEVELS][NUM_FORCE_POWERS];
 extern void WP_AddToClientBitflags(gentity_t* ent, int entNum);
+extern qboolean G_EndTakenItemHold( gentity_t *ent );
 void G_RunFrame( int levelTime ) {
 	int			i;
 	gentity_t	*ent;
@@ -8109,6 +8110,10 @@ void G_RunFrame( int levelTime ) {
 		}
 
 		g_runningEnt = ent;
+
+		if ( ent->takenHoldTime && level.time >= ent->takenHoldTime && !G_EndTakenItemHold( ent ) ) {
+			continue;
+		}
 
 		// clear events that are too old
 		// strict: at 20 Hz events lasted until the first tick past EVENT_VALID_MSEC
