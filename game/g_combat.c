@@ -2152,6 +2152,17 @@ void G_ObitResendClientReset( int clientNum ) {
 		level.obitResend[i].sentTo &= ~( 1 << clientNum );
 }
 
+// who knocked us over with concussion alt fire, or NULL if they left
+gentity_t *G_Sleeper( const gentity_t *self ) {
+	gentity_t *sleeper = self->client->sleptBy;
+
+	if (!sleeper || sleeper == self || !sleeper->inuse || !sleeper->client || sleeper->client->pers.connected != CON_CONNECTED)
+		return NULL;
+	if ((sleeper->client->session ? sleeper->client->session->id : 0) != self->client->sleptBySession)
+		return NULL;
+	return sleeper;
+}
+
 extern qboolean g_dontFrickinCheck;
 extern qboolean g_endPDuel;
 extern qboolean g_noPDuelCheck;
@@ -2487,7 +2498,11 @@ void player_die( gentity_t *self, gentity_t *inflictor, gentity_t *attacker, int
 		isBumpKill = qtrue;
 	}
 
-	if (!isBumpKill && g_fixPitKills.integer && ((self == attacker || !attacker->client) &&
+	// lying on the ground keeps the sleeper's credit alive for pits, not for doors and lifts
+	const qboolean crushedWhileSlept = ((meansOfDeath == MOD_CRUSH || meansOfDeath == MOD_UNKNOWN) && self->client->sleptBy && self->client->sleptDown &&
+		self->client->ps.groundEntityNum != ENTITYNUM_NONE && self->client->ps.otherKiller == self->client->sleptBy->s.number);
+
+	if (!isBumpKill && !crushedWhileSlept && g_fixPitKills.integer && ((self == attacker || !attacker->client) &&
 		(meansOfDeath == MOD_CRUSH || meansOfDeath == MOD_FALLING || meansOfDeath == MOD_TRIGGER_HURT || meansOfDeath == MOD_UNKNOWN ||
 			(meansOfDeath == MOD_SUICIDE &&
 				//(self->client->ps.fallingToDeath || self->client->ps.origin[2] < self->client->ps.fd.forceJumpZStart || self->client->ps.velocity[2] < -600))) &&
@@ -2511,6 +2526,24 @@ void player_die( gentity_t *self, gentity_t *inflictor, gentity_t *attacker, int
 				attacker = stomper;
 				isBumpKill = qfalse;
 				goombaStomper = stomper;
+			}
+		}
+	}
+
+	// knocked over by concussion alt fire, then died to a pit or selfkilled
+	qboolean isSlept = qfalse, isSleptSelfkill = qfalse;
+	if (!goombaStomper && self->client->sleptBy && (meansOfDeath == MOD_FALLING || meansOfDeath == MOD_TRIGGER_HURT || meansOfDeath == MOD_SUICIDE)) {
+		gentity_t *sleeper = G_Sleeper(self);
+
+		if (sleeper) {
+			if (attacker == sleeper) {
+				isSlept = !(meansOfDeath == MOD_SUICIDE && inflictor == sleeper); // killed directly, by losing rock paper scissors
+			}
+			else if (meansOfDeath == MOD_SUICIDE && self == attacker && self->client->sleptDown && self->client->ps.forceHandExtend == HANDEXTEND_KNOCKDOWN &&
+				(self->client->ps.otherKillerTime <= level.time || self->client->ps.otherKiller == sleeper->s.number)) {
+				// no pit needed while still knocked over, unless someone else has hit us since
+				attacker = sleeper;
+				isSlept = isSleptSelfkill = qtrue;
 			}
 		}
 	}
@@ -2548,7 +2581,7 @@ void player_die( gentity_t *self, gentity_t *inflictor, gentity_t *attacker, int
 	if (self->client && self->client->stats && (!attacker || self == attacker))
 		++self->client->stats->selfkills;
 
-	if (!goombaStomper && (meansOfDeath == MOD_CRUSH || meansOfDeath == MOD_FALLING || meansOfDeath == MOD_TRIGGER_HURT || meansOfDeath == MOD_UNKNOWN || meansOfDeath == MOD_SUICIDE)) {
+	if (!goombaStomper && !isSleptSelfkill && (meansOfDeath == MOD_CRUSH || meansOfDeath == MOD_FALLING || meansOfDeath == MOD_TRIGGER_HURT || meansOfDeath == MOD_UNKNOWN || meansOfDeath == MOD_SUICIDE)) {
 		if (attacker && self != attacker && self->client && attacker->client && self->client->sess.sessionTeam == OtherTeam(attacker->client->sess.sessionTeam)) {
 			if (self->client->stats)
 				++self->client->stats->pitted;
@@ -2632,6 +2665,8 @@ void player_die( gentity_t *self, gentity_t *inflictor, gentity_t *attacker, int
 			ent->s.emplacedOwner = CUSTOMOBITUARY_GOOMBA;
 			ent->s.otherEntityNum2 = goombaStomper->s.number; // the teammate case leaves the kill credit as it was
 		}
+		if (isSlept)
+			ent->s.emplacedOwner = CUSTOMOBITUARY_SLEPT;
 
 		G_ApplyRaceBroadcastsToEvent( self, ent );
 		G_ObitResendRecord( ent );
@@ -4559,6 +4594,7 @@ void G_Knockdown( gentity_t *victim )
 		victim->client->ps.forceDodgeAnim = 0;
 		victim->client->ps.forceHandExtendTime = level.time + 1100;
 		victim->client->ps.quickerGetup = qfalse;
+		victim->client->sleptDown = qfalse;
 	}
 }
 
@@ -4922,6 +4958,7 @@ void G_Damage( gentity_t *targ, gentity_t *inflictor, gentity_t *attacker,
 		targ->client->ps.forceHandExtend = HANDEXTEND_KNOCKDOWN;
 		targ->client->ps.forceHandExtendTime = level.time + 1100;
 		targ->client->ps.forceDodgeAnim = 0;
+		targ->client->sleptDown = qfalse;
 		targ->client->ps.velocity[0] += pushDir[0] * 500;
 		targ->client->ps.velocity[1] += pushDir[1] * 500;
 		targ->client->ps.velocity[2] = 500;

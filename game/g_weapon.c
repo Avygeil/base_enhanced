@@ -4452,6 +4452,9 @@ static void WP_FireConcussionAlt( gentity_t *ent )
 									traceEnt->client->ps.forceHandExtend = HANDEXTEND_KNOCKDOWN;
 									traceEnt->client->ps.forceHandExtendTime = level.time + 1100;
 									traceEnt->client->ps.forceDodgeAnim = 0; //this toggles between 1 and 0, when it's 1 we should play the get up anim
+									traceEnt->client->sleptBy = ent;
+									traceEnt->client->sleptBySession = ent->client->session ? ent->client->session->id : 0;
+									traceEnt->client->sleptDown = qtrue;
 								}
 								traceEnt->client->ps.otherKiller = ent->s.number;
 								traceEnt->client->ps.otherKillerTime = level.time + 5000;

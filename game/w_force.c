@@ -7254,6 +7254,10 @@ void WP_ForcePowersUpdate( gentity_t *self, usercmd_t *ucmd )
 		}
 	}
 
+	// here, so that being knocked down again before our next usercmd doesn't count as the same knockdown
+	if (self->client->ps.forceHandExtend != HANDEXTEND_KNOCKDOWN)
+		self->client->sleptDown = qfalse;
+
 	if (g_gametype.integer == GT_HOLOCRON)
 	{
 		HolocronUpdate(self);

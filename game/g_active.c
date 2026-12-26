@@ -5215,6 +5215,22 @@ void ClientThink_real( gentity_t *ent ) {
 		}
 	}
 
+	if (ent->client->sleptBy && ent->client->ps.groundEntityNum != ENTITYNUM_NONE && !ent->client->ps.fallingToDeath) {
+		gentity_t *sleeper = G_Sleeper(ent);
+
+		if (!ent->client->sleptDown) {
+			ent->client->sleptBy = NULL;
+		}
+		else if (sleeper &&
+			(ent->client->ps.otherKillerTime <= level.time || ent->client->ps.otherKiller == sleeper->s.number)) {
+			// landing doesn't end the sleeper's credit while we are still down, in case we slide off into a pit
+			ent->client->ps.otherKiller = sleeper->s.number;
+			ent->client->ps.otherKillerTime = level.time + 5000;
+			if (ent->client->ps.otherKillerDebounceTime < level.time)
+				ent->client->ps.otherKillerDebounceTime = level.time;
+		}
+	}
+
 	if (ent->client->ps.otherKillerTime > level.time &&
 		ent->client->ps.groundEntityNum != ENTITYNUM_NONE &&
 		ent->client->ps.otherKillerDebounceTime < level.time)

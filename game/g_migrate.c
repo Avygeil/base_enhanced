@@ -1557,6 +1557,8 @@ qboolean Svcmd_MigrateLoad_f( void ) {
 			? &g_entities[mc->bumpedByEntNum] : NULL;
 		cl->goombaStomperPending = NULL;
 		cl->goombaStomper = NULL;
+		cl->sleptBy = NULL;
+		cl->sleptDown = qfalse;
 		cl->noclip = mc->noclip;
 		cl->readyToExit = mc->readyToExit;
 		cl->mGameFlags = mc->mGameFlags;

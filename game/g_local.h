@@ -1947,6 +1947,9 @@ struct gclient_s {
 	gentity_t *bumpedByEnt;
 	gentity_t *goombaStomperPending;	// set by each crash landing: the player standing on our head who stopped a jumppad launch
 	gentity_t *goombaStomper;			// only during the fall damage of that landing
+	gentity_t *sleptBy;					// who knocked us over with concussion alt fire, until we are back on our feet on the ground
+	int sleptBySession;					// their session id, so that someone else taking their slot isn't credited
+	qboolean sleptDown;					// still in that knockdown, not a later one
 
 	int forcePowerActiveUntil[NUM_FORCE_POWERS];
 	int rageRecoveryActiveUntil;
@@ -2946,7 +2949,7 @@ void G_AddEvent( gentity_t *ent, int event, int eventParm );
 
 // g_eat.c
 enum { EAT_NONE = 0, EAT_SWIPE, EAT_CARRY, EAT_LIFT };
-enum { CUSTOMOBITUARY_EATEN = 1, CUSTOMOBITUARY_GOOMBA = 2 };
+enum { CUSTOMOBITUARY_EATEN = 1, CUSTOMOBITUARY_GOOMBA = 2, CUSTOMOBITUARY_SLEPT = 3 };
 qboolean DoMemeNonRace( int clientNum );
 void Cmd_Eat_f( gentity_t *ent );
 void G_EatThink( gentity_t *eater );
@@ -3186,6 +3189,7 @@ void BeginIntermission (void);
 void InitBodyQue (void);
 void ClientSpawn( gentity_t *ent );
 void player_die (gentity_t *self, gentity_t *inflictor, gentity_t *attacker, int damage, int mod);
+gentity_t *G_Sleeper( const gentity_t *self );
 void G_ObitResendRecord( gentity_t *ev );
 void G_ObitResendExpired( gentity_t *ev );
 void G_ObitResendFrame( void );
