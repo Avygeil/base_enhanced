@@ -1832,9 +1832,9 @@ Cmd_FollowCycle_f(ent, 1);
  Cmd_FollowTarget_f(ent);
 		}
 
-		if (client->sess.spectatorState == SPECTATOR_FOLLOW && (ucmd->upmove > 0) && !frozen)
+		if (client->sess.spectatorState == SPECTATOR_FOLLOW && !frozen)
 		{ //jump now removes you from follow mode
-			StopFollowing(ent);
+			G_JumpOutOfFollow(ent, ucmd->upmove > 0 ? qtrue : qfalse);
 		}
 
 		qboolean meme = (!level.wasRestarted && client->account && (!Q_stricmp(client->account->name, "duo") || !Q_stricmp(client->account->name, "alpha")));

@@ -876,6 +876,11 @@ typedef struct {
 	qboolean	initialSpawn;		// the first spawn should be at a cool location
 	qboolean	predictItemPickup;	// based on cg_predictItems userinfo
 	qboolean	pmoveFixed;			//
+	qboolean	freeCam;			// reports its camera when jump leaves follow mode
+	vec3_t		freeCamEye;
+	int			freeCamDelta[2];
+	int			freeCamTime;		// when it was reported, 0 = none
+	int			freeCamJumpTime;	// a jump is waiting for the report since, 0 = none
 	qboolean	extendedTalk;		// predicts crouching while the chat bubble is up, and uses BUTTONS_TEAMTALK only for team messages
 	char		netname[MAX_NETNAME];
 	qboolean	hasSpecName;
@@ -2683,6 +2688,7 @@ char *G_NewString( const char *string );
 #define ScoreTextForTeam( team )	( team == TEAM_BLUE ? S_COLOR_BLUE"Blue" : S_COLOR_RED"Red" )
 void Cmd_Score_f (gentity_t *ent);
 void StopFollowing( gentity_t *ent );
+void G_JumpOutOfFollow( gentity_t *ent, qboolean jump );
 void BroadcastTeamChange( gclient_t *client, int oldTeam );
 void SetTeam( gentity_t *ent, char *s );
 void SetNameQuick( gentity_t *ent, char *s, int renameDelay );
